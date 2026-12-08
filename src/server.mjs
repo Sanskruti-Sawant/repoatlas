@@ -31,6 +31,14 @@ const graphs = new Map();
 const aiInFlight = new Map();
 const ai = Boolean(process.env.OPENAI_API_KEY);
 const port = Number(process.env.PORT || 3000);
+const workerCount = positiveInteger(process.env.ARCHITECTURE_WORKERS, 2);
+const workerHeapMb = positiveInteger(process.env.ARCHITECTURE_WORKER_HEAP_MB, 768);
+const graphCacheLimit = positiveInteger(process.env.ARCHITECTURE_GRAPH_CACHE_LIMIT, 4);
+
+function positiveInteger(value, fallback) {
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number > 0 ? number : fallback;
+}
 
 function update(job, delta) {
   Object.assign(job, delta);
@@ -38,9 +46,9 @@ function update(job, delta) {
 }
 
 function pump() {
-  if (active.size >= 2 || !queue.length) return;
+  if (active.size >= workerCount || !queue.length) return;
   const job = queue.shift();
-  const worker = fork(path.join(root, 'src/worker.mjs'), { execArgv: ['--max-old-space-size=768'] });
+  const worker = fork(path.join(root, 'src/worker.mjs'), { execArgv: ['--max-old-space-size=' + workerHeapMb] });
   active.set(job.id, job);
   update(job, { status: 'fetching', message: 'Contacting GitHub' });
   worker.send({ repo: job.repo, data, id: job.id });
@@ -66,7 +74,7 @@ async function graphFor(job) {
   if (job.id === 'demo') return demo;
   if (!graphs.has(job.filename)) {
     const graph = JSON.parse(await readFile(job.filename, 'utf8'));
-    if (graphs.size >= 4) graphs.delete(graphs.keys().next().value);
+    if (graphs.size >= graphCacheLimit) graphs.delete(graphs.keys().next().value);
     graphs.set(job.filename, graph);
   }
   return graphs.get(job.filename);

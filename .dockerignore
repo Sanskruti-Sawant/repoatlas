@@ -1,0 +1,7 @@
+.git
+node_modules
+data
+public/app.js
+public/landing.js
+.env
+.env.*

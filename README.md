@@ -18,6 +18,14 @@ Scroll through the landing page to the repository connection section. Select Add
 
 Paste an HTTPS GitHub repository URL to analyze its default branch. Start with the module overview, expand a module, or search by file path, symbol, or feature. Select a file to see **Depends on** and **Used by** with source line links. Use **Calls & flow** to switch to symbol calls and inferred value flow. The onboarding path gives a reading order and links each step to the evidence behind it.
 
+## Deploy on Render
+
+[Deploy to Render](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2FSanskruti-Sawant%2Frepoatlas)
+
+Sign in to Render and approve the free web service defined in `render.yaml`. Render builds the Docker image with Node.js and Git, starts the server on its assigned port, and checks the bundled example endpoint.
+
+The free service sleeps when idle, so the first visit after a pause may take longer. Render also resets its local filesystem when an instance spins down, restarts, or redeploys. Run the analysis again if a saved analysis link expires. AI summaries are optional and the free setup starts with static and source-based summaries.
+
 ## Analysis behavior
 
 - The worker reads regular blobs from a shallow, bare Git clone. It skips dependencies and generated output and does not run repository code, install repository packages, or check out repository files.
