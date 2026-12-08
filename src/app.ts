@@ -1,14 +1,14 @@
 import { icons } from './icons';
 
 type Summary = { text: string; mode: string; citations: {path: string; line: number}[]; unavailable?: boolean };
-type Node = { id: string; name: string; kind: string; path?: string; group?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
+type Node = { id: string; name: string; kind: string; path?: string; group?: string; language?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
 type Edge = {source: string; target: string; kind: string; status: string; line: number; label: string; sourceFile?: string; targetFile?: string; path?: string; targetLine?: number; caller?: string};
 type Step = { id: string; reason: string; from?: string; relation?: string; line: number; targetLine?: number };
 type Graph = {
   repo: {name: string; owner: string; ref: string; sha: string; url?: string; demo?: boolean};
   nodes: Node[]; groups: Node[]; edges: Edge[]; flowSteps: Node[]; functions: Node[];
   details: Record<string, { calls: Edge[]; flows: Edge[]; gaps: {path: string; line: number; label: string; reason: string; kind: string}[] }>;
-  coverage: Record<string, number>; limitations: string[]; ai: boolean; version: string; onboarding: Step[];
+  coverage: Record<string, number>; languages?: Record<string, number>; limitations: string[]; ai: boolean; version: string; onboarding: Step[];
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -139,7 +139,7 @@ function workspaceStart() {
       <section class="workspace-start-intro" aria-labelledby="add-repository-title">
         <div class="workspace-intro-copy">
           <h1 id="add-repository-title">Add GitHub repo link</h1>
-          <p class="workspace-start-description">Paste a public JavaScript or TypeScript repository to see how its code fits together.</p>
+          <p class="workspace-start-description">Map a public GitHub repository written in JavaScript, TypeScript, Python, Java, or Go.</p>
           ${repositoryForm(true)}
           ${statusMessage()}
         </div>
@@ -512,7 +512,7 @@ function inspector() {
       ${node.exports?.length ? `<section class="inspector-section"><h3>${icon('code-xml')}Exports</h3><div class="export-list">${node.exports.map(name => `<code>${escapeHtml(name)}</code>`).join('')}</div></section>` : ''}`;
   }
   return `<div class="inspector-top"><span>${icon(module ? 'layers' : 'file-code-2')}${module ? 'Module details' : 'File details'}</span><button class="icon-button" data-action="close-inspector" aria-label="Close details" title="Close details">${icon('x')}</button></div>
-    <div class="inspector-scroll"><div class="component-head"><span class="component-icon ${style}">${icon(module ? 'layers' : roles[style].icon)}</span><div><h3 title="${attr(node.name)}">${escapeHtml(node.name)}</h3><p title="${attr(node.path || node.name)}">${escapeHtml(node.path || 'Repository module')}</p></div></div>
+    <div class="inspector-scroll"><div class="component-head"><span class="component-icon ${style}">${icon(module ? 'layers' : roles[style].icon)}</span><div><h3 title="${attr(node.name)}">${escapeHtml(node.name)}</h3><p title="${attr(node.path || node.name)}">${escapeHtml(node.path || 'Repository module')}${node.language ? ' · ' + escapeHtml(node.language) : ''}</p></div></div>
     <div class="component-roles">${(node.roles || [style]).map(badge).join('')}</div>
     ${file ? `<div class="detail-tabs"><button data-detail="overview" class="${detailTab === 'overview' ? 'active' : ''}">Overview</button><button data-detail="trace" class="${detailTab === 'trace' ? 'active' : ''}">Calls &amp; flow</button></div>` : ''}
     ${content}</div>
@@ -521,6 +521,9 @@ function inspector() {
 }
 
 function tracePanel(node: Node) {
+  if (node.language && !['JavaScript', 'TypeScript'].includes(node.language)) {
+    return `<section class="inspector-section trace-section"><h3>${icon('workflow')}Calls &amp; flow</h3><p class="small muted">Call and value-flow tracing is available for JavaScript and TypeScript. Select Overview to see this ${escapeHtml(node.language)} file’s dependencies.</p></section>`;
+  }
   const details = graph.details[node.id];
   const flowNodes = new Map(graph.flowSteps.map(step => [step.id, step]));
   const flows = details?.flows || [];
@@ -747,6 +750,7 @@ function showCoverage() {
   if (!graph) return;
   const coverage = graph.coverage;
   const rows = [
+    ...Object.entries(graph.languages || {}).map(([language, count]) => [language + ' files', count]),
     ['Resolved file dependencies', coverage.dependencies],
     ['External package references', coverage.external],
     ['Unresolved import references', coverage.unresolved],

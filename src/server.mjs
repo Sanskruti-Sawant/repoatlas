@@ -230,7 +230,7 @@ async function handle(req, res) {
   if (!job) return send(res, 404, { error: 'Analysis not found.' });
   if (job.status !== 'complete') return send(res, action ? 409 : 200, { id, status: job.status, repo: job.repo, message: job.message });
   const graph = await graphFor(job);
-  if (!action) return send(res, 200, { id, status: 'complete', repo: graph.repo, coverage: graph.coverage, limitations: graph.limitations, cached: Boolean(job.cached), ai });
+  if (!action) return send(res, 200, { id, status: 'complete', repo: graph.repo, coverage: graph.coverage, languages: graph.languages, limitations: graph.limitations, cached: Boolean(job.cached), ai });
   if (action === 'source') {
     const file = url.searchParams.get('path');
     if (id !== 'demo' || !demoFiles.has(file)) return send(res, 404, { error: 'Source file not found.' });

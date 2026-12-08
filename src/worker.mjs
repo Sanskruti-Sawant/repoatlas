@@ -15,7 +15,7 @@ process.once('message', async ({ repo, data, id }) => {
     if (result.reused) {
       process.send({ status: 'complete', filename: result.reused, cached: true });
     } else {
-      progress('analyzing', 'Resolving dependencies, calls, and data flow');
+      progress('analyzing', 'Building the repository architecture graph');
       const graph = analyze(result.files, result.snapshot);
       if (result.excluded) graph.limitations.push(result.excluded + ' eligible files were skipped because of analysis size limits.');
       graph.coverage.excluded = result.excluded;

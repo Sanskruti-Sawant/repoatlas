@@ -1,8 +1,8 @@
 import ts from 'typescript';
 import path from 'node:path/posix';
+import { analyzeAdditionalLanguages, scriptPattern, sourceLanguage, supportedLanguages } from './source-languages.mjs';
 
-export const VERSION = '1.0.0';
-export const sourcePattern = /\.(?:[cm]?[jt]s|[jt]sx)$/i;
+export const VERSION = '1.1.0';
 const sourcePath = file => '/repo/' + file;
 const relative = file => file.slice(6);
 const roles = {
@@ -16,8 +16,9 @@ function addEdge(edges, edge) {
 }
 
 export function analyze(files, repo) {
-  const sourceFiles = [...files.keys()].filter(file => sourcePattern.test(file));
-  if (!sourceFiles.length) throw new Error('No supported JavaScript or TypeScript source files were found.');
+  const sourceFiles = [...files.keys()].filter(sourceLanguage);
+  if (!sourceFiles.length) throw new Error('No supported source files were found. Supported languages are ' + supportedLanguages + '.');
+  const additional = analyzeAdditionalLanguages(files);
   const virtual = new Map([...files].map(([file, content]) => [sourcePath(file), content]));
   const directories = new Set(['/repo']);
   for (const file of virtual.keys()) {
@@ -75,7 +76,7 @@ export function analyze(files, repo) {
   function existingFile(base) {
     const stem = base.replace(/\.(?:mjs|cjs|js)$/, '');
     return [base, ...['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js'].map(ext => stem + ext)]
-      .find(candidate => virtual.has(sourcePath(candidate)) && sourcePattern.test(candidate));
+      .find(candidate => virtual.has(sourcePath(candidate)) && scriptPattern.test(candidate));
   }
   for (const [dir, pkg] of packages) {
     for (const target of flattened([pkg.bin, pkg.main, pkg.module, pkg.exports])) {
@@ -96,14 +97,14 @@ export function analyze(files, repo) {
     const subpath = specifier.slice(bareName.length + 1);
     const entry = workspace === undefined ? undefined : existingFile(path.join(workspace,
       (subpath && flattened(pkg.exports?.['./' + subpath])[0]) || subpath || flattened(pkg.exports?.['.'] ?? pkg.exports)[0] || flattened([pkg.module, pkg.main])[0] || 'src/index'));
-    const result = resolved && virtual.has(resolved.resolvedFileName) && sourcePattern.test(resolved.resolvedFileName) ? resolved : entry ? {
+    const result = resolved && virtual.has(resolved.resolvedFileName) && scriptPattern.test(resolved.resolvedFileName) ? resolved : entry ? {
       resolvedFileName: sourcePath(entry), extension: entry.match(/\.[^.]+$/)[0], isExternalLibraryImport: false,
     } : undefined;
     resolution.set(cacheKey, result);
     return result;
   }
   host.resolveModuleNames = (specifiers, importer) => specifiers.map(specifier => resolve(specifier, importer));
-  const program = ts.createProgram(sourceFiles.map(sourcePath), defaultOptions, host);
+  const program = ts.createProgram(sourceFiles.filter(file => scriptPattern.test(file)).map(sourcePath), defaultOptions, host);
   const checker = program.getTypeChecker();
   const nodes = new Map();
   const edges = new Map();
@@ -118,25 +119,30 @@ export function analyze(files, repo) {
   let dynamicImports = 0;
 
   for (const file of sourceFiles) {
-    const pkg = nearest(packages, file);
+    const extension = additional.records.get(file);
+    const pkg = extension ? undefined : nearest(packages, file);
     const folder = path.dirname(file);
     const fallback = folder === '.' ? 'root' : file.split('/').slice(0, file.startsWith('src/') && folder !== 'src' ? 2 : 1).join('/');
-    const group = workspaceRoots && pkg && pkg !== '.' ? packages.get(pkg).name || pkg : fallback;
+    const group = extension?.package && folder !== '.' ? folder : workspaceRoots && pkg && pkg !== '.' ? packages.get(pkg).name || pkg : fallback;
     const sf = program.getSourceFile(sourcePath(file));
-    const exports = (sf.symbol ? checker.getExportsOfModule(sf.symbol) : []).slice(0, 16).map(symbol => symbol.name);
+    const exports = extension ? [...extension.exports].slice(0, 16)
+      : (sf?.symbol ? checker.getExportsOfModule(sf.symbol) : []).slice(0, 16).map(symbol => symbol.name);
     const evidence = {};
-    const description = files.get(file).match(/\/\*\*\s*([^\n*][^\n]*?)(?:\s*\*\/|\n)/)?.[1]?.trim();
-    if (entryPaths.has(file)) evidence.entry = 'Declared as a package entry in package.json';
+    const description = extension?.description || files.get(file).match(/\/\*\*\s*([^\n*][^\n]*?)(?:\s*\*\/|\n)/)?.[1]?.trim();
+    if (extension?.entry) evidence.entry = extension.entry;
+    else if (entryPaths.has(file)) evidence.entry = 'Declared as a package entry in package.json';
     else if (/(^|\/)(?:server|main|cli|index)\.[^.]+$|\/(?:app|pages)\/(?:.*\/)?(?:route|page)\.[^.]+$/i.test(file)) evidence.entry = 'Conventional entry-point filename';
     if (/(^|\/)(?:routes?|services?|domain|controllers?|use[-_]?cases?|handlers?)(?:\/|[.-])/i.test(file)) evidence.logic = 'Located in a route, service, or domain layer';
     if (/(^|\/)(?:utils?|helpers?|shared|common)(?:\/|[.-])/i.test(file)) evidence.utility = 'Located in a shared utility layer';
     if (/(^|\/)(?:adapters?|integrations?|clients?|database|gateways?)(?:\/|[.-])/i.test(file)) evidence.integration = 'Located at an external integration boundary';
-    const node = { id: file, kind: 'file', name: path.basename(file), path: file, group, exports, evidence, roles: [], description, lines: sf.getLineStarts().length, line: 1 };
+    const node = { id: file, kind: 'file', name: path.basename(file), path: file, language: sourceLanguage(file), group, exports, evidence, roles: [], description, lines: sf?.getLineStarts().length ?? files.get(file).split('\n').length, line: 1 };
     nodes.set(file, node);
     if (!groups.has(group)) groups.set(group, { id: 'group:' + group, kind: 'group', name: group, members: [] });
     groups.get(group).members.push(file);
     byFile.set(file, { calls: [], flows: [], gaps: [] });
   }
+
+  for (const edge of additional.edges) addEdge(edges, edge);
 
   function reference(sf, syntax, specifier, kind) {
     const at = location(sf, syntax);
@@ -362,7 +368,7 @@ export function analyze(files, repo) {
     node.impact = { files: runtime.count, groups: runtime.groups, typeOnly: combined.count - runtime.count };
     node.highImpact = runtime.count >= 4 && runtime.groups >= 2;
     node.summary = node.description
-      ? { text: node.description, mode: 'source', citations: [{ path: node.path, line: files.get(node.path).slice(0, files.get(node.path).indexOf('/**')).split('\n').length }] }
+      ? { text: node.description, mode: 'source', citations: [{ path: node.path, line: additional.records.get(node.path)?.descriptionLine || files.get(node.path).slice(0, files.get(node.path).indexOf('/**')).split('\n').length }] }
       : { text: node.exports.length ? 'Exports ' + node.exports.slice(0, 4).join(', ') + ' for the ' + node.group + ' module.' : 'Contains ' + roles[node.role].toLowerCase() + ' code in the ' + node.group + ' module.', mode: 'static', citations: [{ path: node.path, line: 1 }] };
   }
   for (const group of groups.values()) {
@@ -377,8 +383,21 @@ export function analyze(files, repo) {
   }
   const nodeList = [...nodes.values()].sort((a, b) => a.path.localeCompare(b.path));
   const groupList = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const languages = {};
+  for (const node of nodeList) languages[node.language] = (languages[node.language] || 0) + 1;
+  const limitations = ['Static analysis uses source and checked-in configuration. Installed dependencies and runtime wiring may be unresolved.'];
+  if (languages.JavaScript || languages.TypeScript) {
+    limitations.push('Data flow represents potential assignments, arguments and returns. Branches, heap state and unresolved calls can limit traces.');
+  }
+  if (additional.records.size) {
+    limitations.push('Python, Java, and Go support static file dependencies. JavaScript and TypeScript also support call and value-flow tracing.');
+  }
+  if (languages.Go) limitations.push('Go package imports use checked-in go.mod files. Build tags and references within the same package are outside this coverage.');
+  if (additional.capped) limitations.push('Large package-wide imports include up to 24 matching source files per reference.');
+  const partial = [...additional.records.values()].filter(record => record.partial).length;
+  if (partial) limitations.push(partial + ' source files had syntax errors and may have partial dependency coverage.');
   const graph = {
-    repo, version: VERSION, nodes: nodeList, groups: groupList, edges: [...edges.values()],
+    repo, version: VERSION, languages, nodes: nodeList, groups: groupList, edges: [...edges.values()],
     functions: functions.map(({ syntax, sf, ...fn }) => fn), flowSteps: [...flowSteps.values()], details: Object.fromEntries(byFile),
     coverage: {
       files: nodeList.length, groups: groupList.length, dependencies: dependencyEdges.filter(edge => edge.status === 'internal').length,
@@ -386,7 +405,7 @@ export function analyze(files, repo) {
       unresolved: dependencyEdges.filter(edge => edge.status === 'unresolved').length,
       calls: callsBySyntax.size, unresolvedCalls, dynamicImports, flow: [...edges.values()].filter(edge => edge.kind === 'flow').length,
     },
-    limitations: ['Static analysis uses source and checked-in configuration. Installed dependencies and runtime wiring may be unresolved.', 'Data flow represents potential assignments, arguments and returns. Branches, heap state and unresolved calls can limit traces.'],
+    limitations,
   };
   return graph;
 }

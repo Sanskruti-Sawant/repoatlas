@@ -2,11 +2,11 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sourcePattern } from './analyzer.mjs';
+import { sourceLanguage } from './source-languages.mjs';
 
 export const limits = { files: 1200, fileBytes: 160000, sourceBytes: 12000000, gitBytes: 90000000, seconds: 80 };
-const skipped = /(?:^|\/)(?:node_modules|vendor|vendors|dist|build|coverage|generated|\.git|\.next|\.yarn|fixtures|__snapshots__)(?:\/|$)/i;
-const wanted = file => !skipped.test(file) && (sourcePattern.test(file) || /(?:^|\/)(?:package|[jt]sconfig)\.json$/.test(file)) && !/\.(?:min|generated)\.[jt]s$/.test(file);
+const skipped = /(?:^|\/)(?:node_modules|vendor|vendors|dist|build|target|__pycache__|\.venv|coverage|generated|\.git|\.next|\.yarn|fixtures|__snapshots__)(?:\/|$)/i;
+const wanted = file => !skipped.test(file) && (sourceLanguage(file) || /(?:^|\/)(?:(?:package|[jt]sconfig)\.json|go\.mod)$/.test(file)) && !/\.(?:min|generated)\.[jt]s$/.test(file);
 
 export function githubRepository(value) {
   if (typeof value !== 'string') throw new Error('Paste a public GitHub repository URL.');
