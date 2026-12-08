@@ -26,10 +26,9 @@ function mountGlassPour(intro: HTMLElement, continuation: HTMLElement, reduceMot
     const drift = (-24 * progress).toFixed(1) + 'px';
     hero.style.setProperty('--drift', drift);
     continuation.toggleAttribute('data-pouring', visible);
-    if (!visible) return;
-
     continuation.style.setProperty('--drift', drift);
-    continuation.style.setProperty('--blend-offset', top.toFixed(2) + 'px');
+    continuation.style.setProperty('--blend-offset', visible ? top.toFixed(2) + 'px' : '0px');
+    if (!visible) return;
 
     const swell = Math.min(1, progress * 9, (1 - progress) * 12);
     const crest: string[] = [];

@@ -348,11 +348,9 @@
 .workspace-blend {
   position: absolute;
   inset: 0 0 auto;
-  height: clamp(75px, 13svh, 132px);
+  height: min(100%, 100svh);
   overflow: hidden;
-  visibility: hidden;
-  opacity: var(--wave-strength, 0);
-  mask-image: linear-gradient(#000, #0009 41%, transparent);
+  mask-image: linear-gradient(#0009, #0008 55%, transparent);
   pointer-events: none;
 }
 
@@ -383,9 +381,12 @@
   clip-path: var(--continuation-shape);
 }
 
-.repo-entry[data-pouring] .glass-pour,
-.repo-entry[data-pouring] .workspace-blend {
+.repo-entry[data-pouring] .glass-pour {
   visibility: visible;
+}
+
+.workspace-blend::after {
+  background: radial-gradient(ellipse at 50% 49%, #12101a70, transparent 65%), var(--hero-shading);
 }
 
 .repo-entry-content {
@@ -766,8 +767,7 @@
     --drift: 0px !important;
   }
 
-  .glass-pour,
-  .workspace-blend {
+  .glass-pour {
     display: none;
   }
 
@@ -804,7 +804,14 @@
   }
 
   .workspace-blend {
-    opacity: calc(var(--wave-strength, 0) * (1 - var(--connect-reveal, 0)));
+    --art-opacity: calc(.66 * var(--connect-reveal, 1));
+    --seam-opacity: calc(var(--wave-strength, 0) * (1 - var(--connect-reveal, 1)));
+    mask-image: linear-gradient(
+      rgb(0 0 0 / calc(var(--art-opacity) + var(--seam-opacity))),
+      rgb(0 0 0 / var(--art-opacity)) 13svh,
+      rgb(0 0 0 / calc(.85 * var(--art-opacity))) 60%,
+      transparent
+    );
   }
 
   .repo-entry-content {

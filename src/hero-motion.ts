@@ -107,7 +107,7 @@ export async function mountHeroMotion(hero: HTMLElement, continuation: HTMLEleme
 
   const reflection = mirror.getContext('2d', { alpha: false });
   let renderer = createRenderer(gl, image);
-  let onscreen = false;
+  const onscreen = new Set<Element>();
   let frame = 0;
   let elapsed = 0;
   let previous = 0;
@@ -132,7 +132,7 @@ export async function mountHeroMotion(hero: HTMLElement, continuation: HTMLEleme
     renderer?.draw(elapsed);
     art.setAttribute('data-motion', '');
 
-    if (reflection && continuation.hasAttribute('data-pouring')) {
+    if (reflection && onscreen.has(continuation)) {
       reflection.drawImage(canvas, 0, 0);
       blend.setAttribute('data-motion', '');
     } else {
@@ -143,7 +143,7 @@ export async function mountHeroMotion(hero: HTMLElement, continuation: HTMLEleme
   }
 
   function sync() {
-    const animate = renderer && onscreen && !document.hidden && !reduceMotion.matches;
+    const animate = renderer && onscreen.size > 0 && !document.hidden && !reduceMotion.matches;
     if (animate && !frame) frame = requestAnimationFrame(tick);
     if (!animate && frame) {
       cancelAnimationFrame(frame);
@@ -166,10 +166,15 @@ export async function mountHeroMotion(hero: HTMLElement, continuation: HTMLEleme
     resize();
     sync();
   });
-  new IntersectionObserver(([entry]) => {
-    onscreen = entry.isIntersecting;
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) onscreen.add(entry.target);
+      else onscreen.delete(entry.target);
+    }
     sync();
-  }).observe(hero);
+  });
+  visibility.observe(hero);
+  visibility.observe(continuation);
   new ResizeObserver(resize).observe(art);
   document.addEventListener('visibilitychange', sync);
   reduceMotion.addEventListener('change', sync);
