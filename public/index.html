@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en" class="landing-page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d1a">
+  <title>RepoAtlas · Repository Architecture Navigator</title>
+  <link rel="icon" href="/repoatlas-mark.png" type="image/png">
+  <link rel="preload" href="/hero-glass.webp" as="image">
+  <link rel="preload" href="/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/landing.css">
+  <script src="/landing.js" defer></script>
+</head>
+<body>
+  <section class="intro" id="top" aria-labelledby="hero-title">
+    <div class="hero">
+      <div class="hero-art" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-frame">
+        <div class="hero-grid" aria-hidden="true"></div>
+        <header class="hero-header">
+          <a class="hero-brand" href="#top" aria-label="RepoAtlas home">
+            <span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="38" height="38"></span>
+            <span>RepoAtlas</span>
+          </a>
+          <nav class="glass-menu" aria-label="RepoAtlas navigation">
+            <a href="/workspace#architecture" aria-label="Architecture graph">Architecture<span> graph</span></a>
+            <a href="/workspace#onboarding" aria-label="Onboarding path">Onboarding<span> path</span></a>
+            <a href="/workspace#repository-files" aria-label="Repository files"><span>Repository </span>files</a>
+            <a href="/workspace#analysis-coverage" aria-label="Analysis coverage">Coverage</a>
+          </nav>
+          <a class="glass-open" href="/workspace">Open workspace <span class="glass-arrow" aria-hidden="true"></span></a>
+        </header>
+        <div class="hero-copy">
+          <p class="hero-label">Repository architecture navigator</p>
+          <h1 id="hero-title">Repo<em>Atlas</em></h1>
+          <p class="hero-description">Explore the structure of a GitHub repository. Trace dependencies and find where to start.</p>
+        </div>
+        <a class="hero-scroll" href="#connect">
+          <span class="hero-scroll-icon" aria-hidden="true">↓</span>
+          <span>Scroll to connect</span>
+        </a>
+        <div class="hero-orbit hero-orbit-inner" aria-hidden="true"></div>
+        <div class="hero-orbit hero-orbit-outer" aria-hidden="true"></div>
+        <div class="hero-star" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+  <main class="repo-entry" id="connect" aria-labelledby="connect-title">
+    <div class="workspace-blend" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
+    <div class="glass-pour" aria-hidden="true"></div>
+    <div class="repo-entry-content">
+      <div class="repo-entry-heading">
+        <h2 id="connect-title">Connect a repository</h2>
+        <p>Explore how the files, modules, and functions in a public GitHub repository fit together.</p>
+      </div>
+      <div class="repo-network" aria-hidden="true">
+        <svg class="network-lines" viewBox="0 0 720 230" fill="none" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="network-stroke" x1="0" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#5b4774" stop-opacity=".28"/>
+              <stop offset=".5" stop-color="#a78bcc" stop-opacity=".72"/>
+              <stop offset="1" stop-color="#5b4774" stop-opacity=".28"/>
+            </linearGradient>
+          </defs>
+          <g class="network-orbits">
+            <ellipse cx="360" cy="115" rx="125" ry="95"/>
+            <ellipse cx="360" cy="115" rx="193" ry="81"/>
+            <ellipse cx="360" cy="115" rx="262" ry="61"/>
+          </g>
+          <g class="network-connections">
+            <path d="M86 115H360"/>
+            <path d="M191 55H249Q271 55 282 75L304 96Q318 115 340 115H360"/>
+            <path d="M242 177H270Q291 177 305 158L323 133Q338 115 360 115"/>
+            <path d="M529 55H475Q453 55 441 75L418 96Q405 115 382 115H360"/>
+            <path d="M634 115H360"/>
+            <path d="M478 177H450Q429 177 415 158L397 133Q382 115 360 115"/>
+          </g>
+          <g class="network-pulses">
+            <path pathLength="100" d="M86 115H360"/>
+            <path pathLength="100" d="M191 55H249Q271 55 282 75L304 96Q318 115 340 115H360"/>
+            <path pathLength="100" d="M242 177H270Q291 177 305 158L323 133Q338 115 360 115"/>
+            <path pathLength="100" d="M529 55H475Q453 55 441 75L418 96Q405 115 382 115H360"/>
+            <path pathLength="100" d="M634 115H360"/>
+            <path pathLength="100" d="M478 177H450Q429 177 415 158L397 133Q382 115 360 115"/>
+          </g>
+        </svg>
+        <span class="network-node node-left" data-landing-icon="layers"></span>
+        <span class="network-node node-left-top" data-landing-icon="git-branch"></span>
+        <span class="network-node node-left-bottom" data-landing-icon="file-code-2"></span>
+        <span class="network-node node-right-top" data-landing-icon="git-fork"></span>
+        <span class="network-node node-right" data-landing-icon="boxes"></span>
+        <span class="network-node node-right-bottom" data-landing-icon="code-xml"></span>
+        <span class="network-hub" data-landing-icon="github"></span>
+      </div>
+      <a class="repo-connect-link" href="/workspace#add-repository">
+        <span class="repo-connect-icon" data-landing-icon="github" aria-hidden="true"></span>
+        <span>Add GitHub repo link</span>
+        <span class="repo-connect-arrow" data-landing-icon="arrow-up-right" aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </main>
+</body>
+</html>

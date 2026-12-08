@@ -1,0 +1,16 @@
+{
+  "name": "architecture-navigator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.ts src/landing.ts --bundle --minify --outdir=public",
+    "start": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "lucide-static": "^0.562.0",
+    "typescript": "^5.9.0"
+  }
+}
