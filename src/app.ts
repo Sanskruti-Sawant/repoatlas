@@ -45,7 +45,6 @@ let notice = '';
 let progress = '';
 let submitting = false;
 let repoValue = '';
-let mobileMenu = false;
 let pan = { x: 0, y: 0, zoom: 0 };
 let world = { w: 700, h: 455 };
 let fit = 1;
@@ -74,33 +73,18 @@ function repositoryLabel() {
   return escapeHtml(graph.repo.name);
 }
 
-function sidebar() {
-  return `<aside class="sidebar ${mobileMenu ? 'mobile-open' : ''}">
-    <a class="wordmark" href="/" aria-label="RepoAtlas home"><span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="38" height="38"></span><span><strong>RepoAtlas</strong></span></a>
-    <div class="sidebar-main">
-
-      <button class="repo-card" data-nav="graph" aria-label="Repository graph"><span class="repo-logo">${icon('github')}</span><span><strong>${repositoryLabel()}</strong><small>${graph && !graph.repo.demo ? escapeHtml(graph.repo.owner) : 'Example repository'}</small></span></button>
-      <nav aria-label="Workspace">
-        ${[['graph', 'network', 'Architecture graph'], ['path', 'route', 'Onboarding path'], ['files', 'files', 'Repository files'], ['functions', 'code-xml', 'Functions & tests']].map(([id, glyph, label]) => `<button data-nav="${id}" title="${label}" aria-label="${label}" class="nav-item ${view === id ? 'active' : ''}" ${view === id ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></button>`).join('')}
-      </nav>
-    </div>
-    <div class="sidebar-bottom">
-      <button class="nav-item help-link" data-action="coverage" aria-label="Analysis coverage">${icon('circle-help')}<span>Analysis coverage</span>${icon('chevron-right')}</button>
-      <div class="sidebar-footer">Static analysis <span class="version">v${escapeHtml(graph?.version || '1.0.0')}</span></div>
-    </div>
-  </aside>`;
-}
-
-function metrics() {
-  if (!graph) return '';
-  const items = [
-    [graph.coverage.files, 'Source files', 'files'],
-    [graph.coverage.groups, 'Modules', 'modules'],
-    [graph.coverage.dependencies, 'Dependencies', 'dependencies'],
-    [graph.nodes.filter(node => node.highImpact).length, 'High-impact files', 'impact'],
+function workspaceNav() {
+  const tabs = [
+    ['graph', 'network', 'Architecture', 'Graph'],
+    ['path', 'route', 'Onboarding path', 'Path'],
+    ['files', 'files', 'Repository files', 'Files'],
+    ['functions', 'code-xml', 'Functions & tests', 'Functions & tests'],
   ];
-  return `<div class="metrics">${items.map(([value, label, id]) =>
-    `<button data-metric="${id}"><strong>${value}</strong> ${label}</button>`).join('')}</div>`;
+  return `<nav class="workspace-nav" aria-label="Workspace">
+    ${tabs.map(([id, glyph, label, short]) => `<button data-nav="${id}" aria-label="${label}" ${view === id ? 'aria-current="page"' : ''}>
+      ${icon(glyph)}<span class="long-label">${label}</span><span class="short-label">${short}</span>
+    </button>`).join('')}
+  </nav>`;
 }
 
 function statusMessage() {
@@ -133,20 +117,26 @@ function workspaceStart() {
 }
 
 function header() {
-  return `<header class="topbar">
-      <div class="crumbs"><button class="icon-button mobile-toggle" data-action="menu" aria-label="Toggle navigation">${icon('panel-left-close')}</button><a class="icon-button workspace-home" href="/" aria-label="Return to RepoAtlas landing page" title="Back to landing page">${icon('arrow-left')}</a><span>Workspace</span>${icon('chevron-right')}<strong>${repositoryLabel()}</strong></div>
-      <div class="top-actions"><a href="/workspace" class="button soft">New analysis</a><span class="branch">${icon('git-branch')}${escapeHtml(graph?.repo.ref || 'main')}</span>${graph?.repo.demo ? `<span class="example-pill"><i></i>Example repo</span>` : graph?.repo.sha ? `<a class="commit" href="${attr(graph.repo.url + '/commit/' + graph.repo.sha)}" target="_blank" rel="noopener noreferrer">${escapeHtml(graph.repo.sha.slice(0, 7))}${icon('arrow-up-right')}</a>` : ''}</div>
+  const repo = graph.repo;
+  return `<header class="repo-header">
+      <a href="/" class="site-brand" aria-label="RepoAtlas home"><img src="/repoatlas-mark.png" width="36" height="36" alt=""><span>RepoAtlas</span></a>
+      <span class="separator">/</span>
+      <h1 title="${attr(repo.name)}">${repo.demo ? '' : `<span>${escapeHtml(repo.owner)}/</span>`}${repositoryLabel()}</h1>
+      <span class="branch">${icon('git-branch')}${escapeHtml(repo.ref || 'main')}</span>
+      ${repo.demo ? '<span class="repo-meta">Example</span>' : repo.sha ? `<a class="repo-meta" href="${attr(repo.url + '/commit/' + repo.sha)}" target="_blank" rel="noopener noreferrer">${escapeHtml(repo.sha.slice(0, 7))}${icon('arrow-up-right')}</a>` : ''}
+      <button class="coverage-link" data-action="coverage" aria-label="Analysis coverage" title="Analysis coverage">${icon('circle-help')}<span>Analysis coverage</span></button>
+      <a href="/workspace" class="button soft">New analysis</a>
     </header>
+    ${workspaceNav()}
     <div class="page-content">
       ${statusMessage()}
-      ${view === 'graph' ? metrics() : ''}
       <div id="main-view">${view === 'graph' ? graphPanel() : view === 'path' ? pathPanel() : view === 'functions' ? functionsPanel() : filesPanel()}</div>
     </div>`;
 }
 
 function render() {
   observer?.disconnect();
-  $('#app').innerHTML = graph ? sidebar() + '<main class="main">' + header() + '</main>' : workspaceStart();
+  $('#app').innerHTML = graph ? '<main class="main">' + header() + '</main>' : workspaceStart();
   if (graph && view === 'graph') setupCanvas();
 }
 
@@ -155,9 +145,8 @@ function searchBox(hint = 'Find a file or feature…') {
 }
 
 function graphPanel() {
-  return `<section class="workspace">
-    <div class="graph-heading">
-      <div class="graph-title"><span class="graph-title-icon">${icon('network')}</span><div><h2>Architecture graph</h2><p>Drag to pan. Follow arrows to dependencies or select a component for details.</p></div></div>
+  return `<section class="workspace" aria-label="Architecture graph">
+    <div class="graph-heading" aria-label="Architecture graph controls">
       <div class="toolbar">
         <div class="segmented" aria-label="Graph level">
           <button data-scope="modules" class="${scope === 'modules' ? 'active' : ''}">${icon('layers')}<span>Modules</span></button>
@@ -168,19 +157,18 @@ function graphPanel() {
           ${openFilters ? `<div class="filter-menu"><label>Relationship<select id="filter-edges">${[['deps','Dependencies'],['import','Runtime imports'],['type','Type-only imports'],['call','Function calls'],['flow','Data flow']].map(([v, l]) => `<option value="${v}" ${v === edgeMode ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>File role<select id="filter-role"><option value="all">All roles</option>${Object.entries(roles).map(([v,r]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${r.label}</option>`).join('')}<option value="impact" ${role === 'impact' ? 'selected' : ''}>High impact</option></select></label>${action('Reset filters','reset-filters','x','filter-reset')}</div>` : ''}
         </div>
       </div>
-    </div>
-    <div class="work-body ${selected ? 'has-inspector' : ''}">
-      <div class="graph-column">
         <div class="graph-subbar"><div class="legend">
           ${['entry', 'logic', 'integration', 'utility'].map(key => `<button class="legend-item ${key} ${role === key ? 'on' : ''}" data-role="${key}" aria-pressed="${role === key}"><i></i>${roles[key].label}</button>`).join('')}
           <button class="legend-item impact ${role === 'impact' ? 'on' : ''}" data-role="impact" aria-pressed="${role === 'impact'}">${icon('zap')}High impact</button>
         </div>${focus || group ? action('Reset view', 'reset-focus', 'x', 'reset-view') : ''}</div>
+    </div>
+    <div class="work-body ${selected ? 'has-inspector' : ''}">
+      <div class="graph-column">
         <div id="stage" class="stage" tabindex="0" aria-label="Repository dependency graph. Use the arrow keys to pan.">
           <div id="graph-world" class="graph-world"></div>
-          <div class="canvas-controls"><button data-action="zoom-in" aria-label="Zoom in" title="Zoom in">${icon('plus')}</button><button data-action="zoom-out" aria-label="Zoom out" title="Zoom out">${icon('minus')}</button><button data-action="fit" aria-label="Fit graph" title="Fit graph">${icon('maximize')}</button></div>
-          <button id="mini-map" class="mini-map" data-action="fit" title="Fit graph" aria-label="Fit graph using minimap"></button>
+
         </div>
-        <div class="graph-footer"><span id="graph-count"></span><span class="graph-hint">${icon('arrow-right')}${edgeMode === 'flow' ? 'Potential value flow' : edgeMode === 'call' ? 'Calls' : 'Depends on'}</span><span id="zoom-value">100%</span></div>
+        <div class="graph-footer"><span id="graph-count"></span><span class="graph-hint">${icon('arrow-right')}${edgeMode === 'flow' ? 'Potential value flow' : edgeMode === 'call' ? 'Calls' : 'Depends on'}</span><span id="zoom-value">100%</span><div class="canvas-controls"><button data-action="zoom-in" aria-label="Zoom in" title="Zoom in">${icon('plus')}</button><button data-action="zoom-out" aria-label="Zoom out" title="Zoom out">${icon('minus')}</button><button data-action="fit" aria-label="Fit graph" title="Fit graph">${icon('maximize')}</button></div></div>
       </div>
       ${selected ? `<aside class="inspector" id="inspector" aria-label="Component details">${inspector()}</aside>` : ''}
     </div>
@@ -327,7 +315,7 @@ const colors: Record<string, string> = { import: '#887ba5', type: '#a193bf', cal
 function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index: number) {
   const [sx, sy] = positions.get(edge.source)!;
   const [tx, ty] = positions.get(edge.target)!;
-  const current = detailTab === 'function' ? activeFunction : selected;
+  const current = detailTab === 'function' && positions.has(activeFunction) ? activeFunction : selected;
   const highlighted = current === edge.source || current === edge.target;
   const color = highlighted ? 'active' : edge.kind;
   let path: string;
@@ -357,7 +345,7 @@ function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index
       ? `M ${start} ${startY} C ${start + 26} ${startY} ${start + 26} ${lane} ${start + 62} ${lane} L ${end - 41} ${lane} C ${end - 13} ${lane} ${end - 22} ${endY} ${end} ${endY}`
       : `M ${start} ${startY} C ${elbow} ${startY}, ${elbow} ${endY}, ${end} ${endY}`;
   }
-  return `<path class="graph-edge ${edge.kind} ${highlighted ? 'highlighted' : ''}" d="${path}" stroke="${colors[color]}" marker-end="url(#arrow-${color})"><title>${escapeHtml(edgeLabels[edge.kind])} · ${escapeHtml(edge.label)}</title></path>`;
+  return `<path data-from="${attr(edge.source)}" data-to="${attr(edge.target)}" class="graph-edge ${edge.kind} ${highlighted ? 'highlighted' : ''}" d="${path}" stroke="${colors[color]}" marker-end="url(#arrow-${color})"><title>${escapeHtml(edgeLabels[edge.kind])} · ${escapeHtml(edge.label)}</title></path>`;
 }
 
 function setupCanvas() {
@@ -366,14 +354,7 @@ function setupCanvas() {
   const content = graphContent();
   const positions = layout(content.nodes, content.edges);
   const markers = Object.entries(colors).map(([id, color]) => `<marker id="arrow-${id}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0.5 L 6 3.5 L 0 6.5" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2"/></marker>`).join('');
-  const columns = [...new Set([...positions.values()].map(([x]) => x))].sort((a, b) => a - b);
-  const layers = columns.map((x, index) => {
-    const members = content.nodes.filter(node => positions.get(node.id)![0] === x);
-    const label = columns.length === 1 ? 'Components' : index === 0 ? 'Starting points' :
-      index === columns.length - 1 ? 'Dependencies' : 'Layer ' + (index + 1);
-    return `<div class="diagram-zone" style="left:${x - 12}px;height:${world.h - 24}px"><strong>${label}</strong> · ${members.length}</div>`;
-  }).join('');
-  const activeId = detailTab === 'function' ? activeFunction : selected;
+  const activeId = detailTab === 'function' && positions.has(activeFunction) ? activeFunction : selected;
   const connected = new Set([activeId]);
   for (const edge of content.edges) {
     if (edge.source === activeId) connected.add(edge.target);
@@ -389,11 +370,40 @@ function setupCanvas() {
     const name = unique ? shortName : node.label || node.name;
     return `<button class="graph-node ${style} ${connected.size > 1 && !connected.has(node.id) ? 'subdued' : ''} ${nodeSelected ? 'selected' : ''}" style="left:${x}px;top:${y}px" data-node="${attr(node.id)}" title="${attr((node.path || node.name) + ' · ' + roles[style].label)}" ${nodeSelected ? 'aria-pressed="true"' : ''}><span class="node-icon">${icon(node.kind === 'group' ? 'layers' : node.kind === 'file' ? roles[style].icon : 'code-xml')}</span><span class="node-copy"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(subtitle)}</small></span>${node.highImpact ? `<span class="node-impact" aria-label="High impact">${icon('zap')}</span>` : ''}</button>`;
   }).join('');
-  $('#graph-world').innerHTML = content.nodes.length ? `${layers}<svg class="edges" style="width:${world.w}px;height:${world.h}px" aria-hidden="true"><defs>${markers}</defs>${[...content.edges].sort((a,b) => Number(a.source === selected || a.target === selected) - Number(b.source === selected || b.target === selected)).map((edge, index) => edgeDrawing(edge, positions, index)).join('')}</svg>${cards}` : '';
+  $('#graph-world').innerHTML = content.nodes.length ? `<svg class="edges" style="width:${world.w}px;height:${world.h}px" aria-hidden="true"><defs>${markers}</defs>${[...content.edges].sort((a,b) => Number(a.source === selected || a.target === selected) - Number(b.source === selected || b.target === selected)).map((edge, index) => edgeDrawing(edge, positions, index)).join('')}</svg>${cards}` : '';
   stage.querySelector('.empty-graph')?.remove();
   if (!content.nodes.length) stage.insertAdjacentHTML('beforeend', `<div class="empty-graph">${icon('search')}<strong>No relationships in this view</strong><span>Change the filters or select a different file.</span>${action('Reset filters', 'reset-filters', 'x', 'button soft')}</div>`);
   $('#graph-count').textContent = content.nodes.length + (content.nodes.length < content.total ? ' of ' + content.total : '') + (scope === 'modules' && edgeMode !== 'call' && edgeMode !== 'flow' ? ' modules' : edgeMode === 'call' || edgeMode === 'flow' ? ' graph nodes' : ' files') + ' · ' + content.edges.length + ' connections';
-  $('#mini-map').innerHTML = `<svg viewBox="0 0 ${world.w} ${world.h}" aria-hidden="true">${[...positions.values()].map(([x, y]) => `<rect x="${x}" y="${y}" width="176" height="58" rx="12"/>`).join('')}<rect class="minimap-frame" x="9" y="8" width="${world.w - 18}" height="${world.h - 16}" rx="16"/></svg>`;
+  // Preview a single neighborhood without changing selection or reopening the inspector.
+  const worldEl = $('#graph-world');
+  worldEl.classList.remove('preview');
+  function preview(id?: string) {
+    const neighbors = new Set([id]);
+    worldEl.querySelectorAll<SVGPathElement>('.graph-edge').forEach(edge => {
+      const { from, to } = edge.dataset;
+      const linked = !!id && (from === id || to === id);
+      if (linked) { neighbors.add(from); neighbors.add(to); }
+      edge.classList.toggle('traced', linked);
+    });
+    worldEl.querySelectorAll<HTMLElement>('[data-node]').forEach(node =>
+      node.classList.toggle('neighbor', neighbors.has(node.dataset.node)));
+    worldEl.classList.toggle('preview', !!id);
+  }
+  worldEl.querySelectorAll<HTMLElement>('[data-node]').forEach(node => {
+    node.onpointerenter = event => { if (event.pointerType === 'mouse') preview(node.dataset.node); };
+    node.onpointerleave = () => preview();
+    node.onfocus = () => {
+      const bounds = node.getBoundingClientRect();
+      const frame = stage.getBoundingClientRect();
+      if (bounds.left < frame.left || bounds.right > frame.right || bounds.top < frame.top || bounds.bottom > frame.bottom) {
+        pan.x += frame.left + (frame.width - bounds.width) / 2 - bounds.left;
+        pan.y += frame.top + (frame.height - bounds.height) / 2 - bounds.top;
+        updateTransform();
+      }
+      preview(node.dataset.node);
+    };
+    node.onblur = () => preview();
+  });
   observer?.disconnect();
   observer = new ResizeObserver(updateTransform);
   observer.observe(stage);
@@ -467,9 +477,9 @@ function relationList(title: string, relations: Edge[], direction: 'in' | 'out')
 let activeFunction = '';
 
 function functionList(file: Node) {
-  const functions = graph.functions.filter(fn => fn.path === file.id);
+  const functions = graph.functions.filter(fn => fn.path === file.id && (detailTab !== 'function' || fn.id !== activeFunction));
   if (!functions.length) return '';
-  return `<section class="inspector-section mentor"><h3>Functions</h3>${functions.map(fn =>
+  return `<section class="inspector-section mentor"><h3>${detailTab === 'function' ? 'Other functions' : 'Functions'}</h3>${functions.map(fn =>
     `<button class="mentor-row" data-pick="${attr(fn.id)}">${escapeHtml(fn.name)} <small>L${fn.line} →</small></button>`).join('')}</section>`;
 }
 
@@ -480,12 +490,12 @@ function functionPanel(fn: Node) {
   const gaps = graph.details[fn.path!]?.gaps.filter(gap => gap.kind === 'call') || [];
   const description = fn.documentation || `Takes ${fn.parameters?.join(', ') || 'no named parameters'}. ${calls.length ? 'Calls ' + [...new Set(calls.map(call => call.label))].join(', ') + '.' : 'No outgoing calls were resolved in this function.'}`;
   return `<section class="inspector-section mentor">
-    <h3>${escapeHtml(fn.name)}()</h3>${site(fn.path!, fn.line!)}
+    <h3 class="function-name">${escapeHtml(fn.name)}()</h3>${site(fn.path!, fn.line!)}
     <p>${escapeHtml(description)}</p>
     ${fn.plan ? action('Test this change', 'draft-test', 'code-xml', 'button source-button') : '<p>Analyze the repository again to enable test drafting for this snapshot.</p>'}
-    <h3>Called by</h3>${callers.map((edge: Edge) => `<p>${escapeHtml(edge.caller)} · ${site(edge.sourceFile!, edge.line)}</p>`).join('') || '<p>No resolved direct callers.</p>'}
+    <h3>Called by</h3>${callers.map((edge: Edge) => `<p class="caller"><code>${escapeHtml(edge.caller)}</code>${site(edge.sourceFile!, edge.line)}</p>`).join('') || '<p>No resolved direct callers.</p>'}
     <h3>Related tests</h3><small>Static evidence · up to three calls</small>
-    ${tests.map((match: any) => `<p><strong>${match.reason}</strong><br>${site(match.file, match.line)}<br>${match.path.length ? match.path.map((call: Edge) => escapeHtml(call.label)).join(' → ') : 'Imports this file. A call to this function could not be established.'}</p>`).join('') || '<p>No related tests found in the analyzed files.</p>'}
+    ${tests.map((match: any) => `<p class="test-match"><strong>${match.reason}</strong><br>${site(match.file, match.line)}<br>${match.path.length ? match.path.map((call: Edge) => escapeHtml(call.label)).join(' → ') : 'Imports this file. A call to this function could not be established.'}</p>`).join('') || '<p>No related tests found in the analyzed files.</p>'}
     ${gaps.length ? `<p>Unresolved call in this file at ${site(fn.path!, gaps[0].line)}. The analyzer could not identify an in-repository function body.</p>` : ''}
     ${graph.coverage.unresolvedCalls ? '<small>External and dynamically selected calls may be missing.</small>' : ''}
   </section>`;
@@ -596,7 +606,7 @@ function inspector() {
   return `<div class="inspector-top"><span>${icon(module ? 'layers' : 'file-code-2')}${module ? 'Module details' : 'File details'}</span><button class="icon-button" data-action="close-inspector" aria-label="Close details" title="Close details">${icon('x')}</button></div>
     <div class="inspector-scroll"><div class="component-head"><span class="component-icon ${style}">${icon(module ? 'layers' : roles[style].icon)}</span><div><h3 title="${attr(node.name)}">${escapeHtml(node.name)}</h3><p title="${attr(node.path || node.name)}">${escapeHtml(node.path || 'Repository module')}${node.language ? ' · ' + escapeHtml(node.language) : ''}</p></div></div>
     <div class="component-roles">${(node.roles || [style]).map(badge).join('')}</div>
-    ${file ? `<div class="detail-tabs"><button data-detail="overview" class="${detailTab === 'overview' ? 'active' : ''}">Overview</button><button data-detail="trace" class="${detailTab === 'trace' ? 'active' : ''}">Calls &amp; flow</button></div>` : ''}
+    ${file ? `<div class="detail-tabs"><button data-detail="overview" class="${detailTab === 'overview' ? 'active' : ''}">Overview</button><button data-detail="trace" class="${detailTab === 'trace' || detailTab === 'function' ? 'active' : ''}">Calls &amp; flow</button></div>` : ''}
     ${content}</div>
     <div class="inspector-bottom">${file && node.path ? localLink(node.path, 1, icon(graph.repo.demo ? 'code-xml' : 'github') + '<span>' + (graph.repo.demo ? 'View source' : 'View on GitHub') + '</span>' + icon('arrow-up-right'), 'button source-button') : action('Expand module', 'expand-module', 'layers', 'button source-button')}
     ${file ? `<button type="button" class="icon-button focus-button" data-action="focus" aria-label="${focus === node.id ? 'Expand neighborhood' : 'Focus neighborhood'}" title="${focus === node.id ? 'Expand neighborhood' : 'Focus neighborhood'}">${icon(focus === node.id ? 'plus' : 'maximize')}</button>` : ''}</div>`;
@@ -640,8 +650,10 @@ function pathPanel() {
   </section>`;
 }
 
+let highImpactOnly = false;
+
 function fileRows(text = query) {
-  return graph.nodes.filter(node => (role !== 'impact' || node.highImpact) && (!text || matchScore(node, searchTerms(text)) > 0)).sort((a, b) => a.path!.localeCompare(b.path!))
+  return graph.nodes.filter(node => (!highImpactOnly || node.highImpact) && (!text || matchScore(node, searchTerms(text)) > 0)).sort((a, b) => a.path!.localeCompare(b.path!))
     .map(node => `<tr><td><button class="file-table-name" data-pick="${attr(node.id)}">${icon('file-code-2')}<span><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.path)}</small></span></button></td><td>${badge(node.role)}</td><td class="desktop-cell"><code>${escapeHtml(node.group)}</code></td><td class="desktop-cell">${node.impact?.files || 0} ${node.highImpact ? '<span class="table-impact" title="High impact">' + icon('zap') + '</span>' : ''}</td><td>${localLink(node.path!, 1, icon('external-link') + '<span class="sr-only">Source</span>', 'icon-button')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty-list">No files match this search.</td></tr>';
 }
 
@@ -658,15 +670,16 @@ function functionRows() {
 function functionsPanel() {
   return `<section class="list-panel">
     <div class="list-heading"><div class="graph-title"><div><h2>Functions &amp; tests</h2>
-      <p>Choose a function to see its callers, review related tests and draft a test.</p></div></div>
+      <p>${graph.functions.length} functions · Select a name to check callers and related tests.</p></div></div>
       ${graph.functions.length ? `<div class="search-wrap">${searchBox('Find a function or file…')}</div>` : ''}</div>
-    <div id="function-rows">${graph.functions.length ? functionRows() :
+    <div class="function-columns"><span>Function</span><span>Definition</span><span>Test export</span></div><div id="function-rows">${graph.functions.length ? functionRows() :
       '<p class="empty-list">No named JavaScript or TypeScript functions were found. You can still explore file dependencies in the graph.</p>'}</div>
   </section>`;
 }
 
 function filesPanel() {
-  return `<section class="list-panel"><div class="list-heading"><div class="graph-title"><span class="graph-title-icon">${icon('files')}</span><div><h2>${role === 'impact' ? 'High-impact files' : 'Analyzed source files'}</h2><p>${graph.coverage.files} source files in this snapshot</p></div></div><div class="search-wrap">${searchBox('Find a file…')}</div></div>
+  return `<section class="list-panel"><div class="list-heading"><div class="graph-title"><span class="graph-title-icon">${icon('files')}</span><div><h2>Repository files</h2><p>${graph.coverage.files} files across ${graph.coverage.groups} modules</p></div></div><div class="search-wrap">${searchBox('Find a file…')}</div></div>
+    <button class="impact-toggle" data-metric="impact" aria-pressed="${highImpactOnly}">${icon('zap')} High impact only (${graph.nodes.filter(node => node.highImpact).length})</button>
     <div class="table-wrap"><table><thead><tr><th>File</th><th>Role</th><th class="desktop-cell">Module</th><th class="desktop-cell">Upstream files</th><th><span class="sr-only">Source</span></th></tr></thead><tbody id="file-rows">${fileRows()}</tbody></table></div></section>`;
 }
 
@@ -713,6 +726,7 @@ async function openGraph(id: string) {
   const next = await getJson<Graph>('/api/analyses/' + id + '/graph');
   graph = next;
   graphId = id;
+  highImpactOnly = false;
   nodeMap = new Map([...graph.nodes, ...graph.groups, ...graph.functions, ...graph.flowSteps].map(node => [node.id, node]));
   scope = graph.groups.length > 1 ? 'modules' : 'files';
   selected = '';
@@ -830,6 +844,7 @@ function chooseNode(id: string) {
     detailTab = edgeMode === 'flow' || edgeMode === 'call' ? 'trace' : 'overview';
   }
   if (node.kind === 'file') {
+    pan = { x: 0, y: 0, zoom: 0 };
     scope = 'files';
     group = '';
     focus = id;
@@ -839,11 +854,11 @@ function chooseNode(id: string) {
   }
   view = 'graph';
   syncViewLink();
-  mobileMenu = false;
   query = '';
   render();
   requestSummary();
-  if (window.innerWidth <= 760) $('#inspector')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+  if (window.innerWidth > 760) window.scrollTo(0, 0);
+  else $('#inspector')?.scrollIntoView({ behavior: 'auto', block: 'start' });
 }
 
 function syncViewLink() {
@@ -851,13 +866,11 @@ function syncViewLink() {
   if (graph && location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
 }
 
-function changeView(next: string, keepImpact = false) {
+function changeView(next: string) {
   if (!['graph', 'path', 'files', 'functions'].includes(next)) return;
   view = next;
   syncViewLink();
   query = '';
-  if (next === 'files' && !keepImpact) role = 'all';
-  mobileMenu = false;
   openFilters = false;
   render();
   if (next === 'graph') requestSummary();
@@ -874,6 +887,8 @@ function showCoverage() {
   const coverage = graph.coverage;
   const rows = [
     ...Object.entries(graph.languages || {}).map(([language, count]) => [language + ' files', count]),
+    ['Source files', coverage.files],
+    ['Modules', coverage.groups],
     ['Resolved file dependencies', coverage.dependencies],
     ['External package references', coverage.external],
     ['Unresolved import references', coverage.unresolved],
@@ -883,7 +898,7 @@ function showCoverage() {
     ['Inferred value-flow edges', coverage.flow],
     ['AI summaries', graph.ai ? 'Available for inspected components' : 'Source-based summaries active'],
   ];
-  showDialog('Analysis coverage', graph.repo.demo ? 'Northstar Orders example' : graph.repo.owner + '/' + graph.repo.name + ' @ ' + graph.repo.sha.slice(0, 7), `<div class="coverage-grid">${rows.map(([label, val]) => `<div><span>${label}</span><strong>${val}</strong></div>`).join('')}</div><ul class="coverage-notes">${graph.limitations.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul>${graph.repo.demo ? '' : `<a class="button soft" href="${exampleUrl}">${icon('github')}Open example repository</a>`}`);
+  showDialog('Analysis coverage', (graph.repo.demo ? 'Northstar Orders example' : graph.repo.owner + '/' + graph.repo.name + ' @ ' + graph.repo.sha.slice(0, 7)) + ' · Analyzer v' + graph.version, `<div class="coverage-grid">${rows.map(([label, val]) => `<div><span>${label}</span><strong>${val}</strong></div>`).join('')}</div><ul class="coverage-notes">${graph.limitations.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul>${graph.repo.demo ? '' : `<a class="button soft" href="${exampleUrl}">${icon('github')}Open example repository</a>`}`);
 }
 
 async function showSource(file: string, line: number) {
@@ -913,16 +928,21 @@ function onAction(name: string) {
       if (fn?.plan) draftTest(fn);
       return;
     }
-    case 'menu': mobileMenu = !mobileMenu; render(); return;
     case 'coverage': showCoverage(); return;
     case 'close-dialog': ($('#dialog') as HTMLDialogElement).close(); return;
     case 'zoom-in': zoom(1.2); return;
     case 'zoom-out': zoom(1 / 1.2); return;
     case 'fit': pan = { x: 0, y: 0, zoom: 1 }; updateTransform(); return;
-    case 'close-inspector': selected = ''; render(); return;
+    case 'close-inspector':
+      selected = '';
+      activeFunction = '';
+      detailTab = 'overview';
+      render();
+      $('#stage')?.focus();
+      return;
     case 'filters': openFilters = !openFilters; render(); return;
     case 'reset-filters': edgeMode = 'deps'; role = 'all'; openFilters = false; clearFocus(); render(); return;
-    case 'reset-focus': clearFocus(); render(); return;
+    case 'reset-focus': clearFocus(); onAction('close-inspector'); return;
     case 'focus':
       depth = focus === selected ? Math.min(2, depth + 1) : 1;
       focus = selected;
@@ -957,19 +977,16 @@ document.addEventListener('click', event => {
   }
   const data = element.dataset;
   if (data.source) { showSource(data.source, Number(data.line) || 1); return; }
-  if (data.nav) { changeView(data.nav); return; }
+  if (data.nav) {
+    changeView(data.nav);
+    $('.workspace-nav [aria-current]')?.focus({ preventScroll: true });
+    return;
+  }
   if (data.action) { onAction(data.action); return; }
-  if (data.metric) {
-    if (data.metric === 'files' || data.metric === 'impact') {
-      role = data.metric === 'impact' ? 'impact' : 'all';
-      changeView('files', true);
-    } else {
-      scope = data.metric === 'modules' ? 'modules' : 'files';
-      role = 'all';
-      edgeMode = 'deps';
-      clearFocus();
-      changeView('graph');
-    }
+  if (data.metric === 'impact') {
+    highImpactOnly = !highImpactOnly;
+    element.setAttribute('aria-pressed', String(highImpactOnly));
+    $('#file-rows').innerHTML = fileRows();
     return;
   }
   if (data.scope) {
@@ -981,6 +998,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (data.role) {
+    pan = { x: 0, y: 0, zoom: 0 };
     role = role === data.role ? 'all' : data.role;
     render();
     return;
@@ -1026,6 +1044,10 @@ document.addEventListener('keydown', event => {
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !target.closest('input, textarea, select, dialog')) {
     const search = $('#graph-search');
     if (search) { event.preventDefault(); search.focus(); }
+  }
+  if (event.key === 'Escape' && !target.closest('dialog,input,textarea,select')) {
+    if (openFilters) onAction('filters');
+    else if (selected && view === 'graph') onAction('close-inspector');
   }
   if (target.id === 'graph-search' && event.key === 'Escape') $('#search-results')?.setAttribute('hidden', '');
   if (target.id === 'graph-search' && event.key === 'Enter' && view === 'graph') {

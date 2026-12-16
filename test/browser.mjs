@@ -15,7 +15,13 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('http://127.0.0.1:4312/workspace?analysis=demo');
-  await page.locator('[data-node="group:src/utils"]').click();
+  const utils = page.locator('[data-node="group:src/utils"]');
+  await utils.hover();
+  assert.ok(await page.locator('.graph-edge.traced').count() > 0);
+  await page.mouse.move(0, 0);
+  await utils.focus();
+  assert.ok(await page.locator('.graph-edge.traced').count() > 0);
+  await utils.click();
   await page.locator('[data-action="expand-module"]').click();
   await page.locator('[data-node="src/utils/currency.ts"]').click();
   await page.locator('[data-detail="trace"]').click();
@@ -45,6 +51,15 @@ try {
   await page.locator('.function-result').filter({ hasText: 'normalizeCurrency' }).click();
   await page.locator('[data-action="draft-test"]').waitFor();
   assert.equal(new URL(page.url()).hash, '#architecture');
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.locator('[data-nav="files"]').click();
+  await page.locator('.impact-toggle').click();
+  const rows = page.locator('#file-rows tr');
+  assert.ok(await rows.count() > 0);
+  assert.equal(await rows.count(), await rows.locator('.table-impact').count());
+  await page.locator('[data-nav="graph"]').click();
+  assert.ok(await page.locator('#graph-search').evaluate(input => input.clientWidth > 200));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log('Verified diagram → function → source evidence → edited Node test download');
 } finally {
