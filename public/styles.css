@@ -679,3 +679,21 @@ dialog::backdrop{background:#090614a8;backdrop-filter:blur(2px)}
   .workspace-start-form .example-link { padding-inline: 7px; }
   .workspace-features { margin-top: 20px; }
 }
+
+.diagram-zone{position:absolute;top:12px;width:200px;border:1px solid #a890ff38;background:linear-gradient(175deg,#a488ff13,#7460cd05);border-radius:16px;padding:13px 11px;color:var(--muted);font-size:10px;letter-spacing:1px;pointer-events:none}
+.diagram-zone strong{text-transform:uppercase;color:var(--accent)}
+.mentor{font-size:13px;line-height:1.55;overflow-wrap:anywhere;color:var(--text)}
+.mentor h3{margin:16px 0 5px;color:var(--ink)}
+.mentor small,.mentor label{color:var(--muted)}
+.mentor-row{display:flex;justify-content:space-between;gap:6px;width:100%;background:var(--surface-raised);border:1px solid var(--border);border-radius:8px;padding:9px;color:var(--accent);margin:6px 0;font:12px var(--mono);text-align:left}
+.mentor-row:hover{border-color:var(--accent)}
+.mentor label{display:block;margin:9px 0;font-size:12px}
+.mentor textarea,.mentor pre{display:block;resize:vertical;width:100%;padding:10px;background:var(--canvas);border-radius:8px;color:var(--ink);border:1px solid var(--border);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.mentor textarea:focus{outline:1px solid var(--accent)}
+.mentor fieldset{border:1px solid var(--border);border-radius:10px;margin:14px 0;min-width:0;background:var(--surface-raised)}
+.mentor legend,.mentor code,.mentor [role=status]{color:var(--accent)}
+.mentor .button{margin:5px 0;max-width:100%;white-space:normal;height:auto;min-height:36px}
+.example-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.graph-node.subdued{opacity:.48}
+.graph-node.subdued:hover,.graph-node.subdued:focus-visible{opacity:1}
+.graph-node{transition:opacity .15s ease,border-color .15s ease}

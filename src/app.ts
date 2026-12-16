@@ -1,7 +1,8 @@
+import { evidence, clarification, draftCases, exportTest } from './mentor.mjs';
 import { icons } from './icons';
 
 type Summary = { text: string; mode: string; citations: {path: string; line: number}[]; unavailable?: boolean };
-type Node = { id: string; name: string; kind: string; path?: string; group?: string; language?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
+type Node = { plan?: { framework: string; format: string; nearby?: string }; documentation?: string; parameters?: string[]; id: string; name: string; kind: string; path?: string; group?: string; language?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
 type Edge = {source: string; target: string; kind: string; status: string; line: number; label: string; sourceFile?: string; targetFile?: string; path?: string; targetLine?: number; caller?: string};
 type Step = { id: string; reason: string; from?: string; relation?: string; line: number; targetLine?: number };
 type Graph = {
@@ -24,16 +25,6 @@ const roles: Record<string, { label: string; icon: string }> = {
 };
 const edgeLabels: Record<string, string> = { import: 'Runtime import', type: 'Type only', call: 'Function call', flow: 'Data flow', test: 'Test reference' };
 const exampleUrl = '/workspace?analysis=demo';
-const demoSelection = 'src/services/order-service.ts';
-const demoPositions: Record<string, [number, number]> = {
-  'src/server.ts': [28, 208],
-  'src/routes/orders.ts': [264, 112],
-  'src/services/order-service.ts': [264, 264],
-  'src/domain/order-schema.ts': [500, 49],
-  'src/integrations/database.ts': [500, 152],
-  'src/integrations/payments.ts': [500, 255],
-  'src/utils/logger.ts': [500, 358],
-};
 let graph: Graph;
 let nodeMap = new Map<string, Node>();
 let graphId = '';
@@ -196,7 +187,7 @@ function searchBox(hint = 'Find a file or feature…') {
 function graphPanel() {
   return `<section class="workspace">
     <div class="graph-heading">
-      <div class="graph-title"><span class="graph-title-icon">${icon('network')}</span><div><h2>Architecture graph</h2><p>Explore connections across the repository</p></div></div>
+      <div class="graph-title"><span class="graph-title-icon">${icon('network')}</span><div><h2>Architecture graph</h2><p>Follow arrows to dependencies. Select a component to inspect its source.</p></div></div>
       <div class="toolbar">
         <div class="segmented" aria-label="Graph level">
           <button data-scope="modules" class="${scope === 'modules' ? 'active' : ''}">${icon('layers')}<span>Modules</span></button>
@@ -258,7 +249,6 @@ function fileIdsForFocus() {
 
 function graphContent() {
   const activeIds = fileIdsForFocus();
-  const demoLayout = graph.repo.demo && !activeIds && role === 'all' && scope === 'files' && edgeMode === 'deps';
   const groupMode = scope === 'modules' && edgeMode !== 'flow' && edgeMode !== 'call';
   let nodes: Node[];
   if (edgeMode === 'flow') {
@@ -273,14 +263,14 @@ function graphContent() {
     const relevant = new Set(graph.edges.filter(edge => edge.kind === 'call' && (!files || files.has(edge.sourceFile || '') || files.has(edge.targetFile || ''))).flatMap(edge => [edge.source, edge.target]));
     nodes = [...graph.functions, ...graph.nodes].filter(node => relevant.has(node.id) && matchingRole(node));
   } else if (groupMode) {
-    nodes = graph.groups.filter(matchingRole);
-  } else if (demoLayout) {
-    nodes = Object.keys(demoPositions).map(id => nodeMap.get(id)!);
+    nodes = graph.groups.filter(matchingRole).sort((a, b) =>
+      Number(b.role === 'entry') - Number(a.role === 'entry') || Number(b.highImpact) - Number(a.highImpact) ||
+      (b.members?.length || 0) - (a.members?.length || 0));
   } else {
     nodes = graph.nodes.filter(node => (!activeIds || activeIds.has(node.id)) && matchingRole(node));
     nodes.sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || Number(b.id === selected) - Number(a.id === selected) || Number(b.role === 'entry') - Number(a.role === 'entry') || (b.impact?.files || 0) - (a.impact?.files || 0) || a.name.localeCompare(b.name));
   }
-  const total = demoLayout ? graph.nodes.length : nodes.length;
+  const total = nodes.length;
   nodes = nodes.slice(0, edgeMode === 'flow' ? 26 : 32);
   const ids = new Set(nodes.map(node => node.id));
   const result = new Map<string, Edge>();
@@ -293,7 +283,7 @@ function graphContent() {
     const key = source + '\0' + target + (edgeMode === 'deps' ? '' : '\0' + edge.kind);
     if (!result.has(key) || edge.kind === 'import') result.set(key, { ...edge, source, target });
   }
-  return { nodes, edges: [...result.values()], total, demoLayout };
+  return { nodes, edges: [...result.values()], total };
 }
 
 function flowInputs(files: Set<string>, edges: Edge[]) {
@@ -357,23 +347,24 @@ function layout(nodes: Node[], edges: Edge[]) {
     if (column === columns.length - 1) columns.push([]);
     columns[column + 1].push(...overflow);
   }
-  world = { w: Math.max(700, 58 + columns.length * 236 - 45), h: Math.max(455, 60 + Math.max(...columns.map(nodes => nodes.length)) * 95) };
+  world = { w: Math.max(700, 58 + columns.length * 236 - 45), h: Math.max(455, 100 + Math.max(...columns.map(nodes => nodes.length)) * 95) };
   const padding = (world.w - (columns.length * 176 + Math.max(0, columns.length - 1) * 60)) / 2;
-  columns.forEach((nodes, col) => nodes.forEach((node, i) => positions.set(node.id, [padding + col * 236, (world.h - (nodes.length - 1) * 95 - 58) / 2 + i * 95])));
+  columns.forEach((nodes, col) => nodes.forEach((node, i) => positions.set(node.id, [padding + col * 236, (world.h - (nodes.length - 1) * 95 - 58) / 2 + 18 + i * 95])));
   return positions;
 }
 
 const colors: Record<string, string> = { import: '#887ba5', type: '#a193bf', call: '#82a7f4', flow: '#6cccb5', active: '#bd9cff' };
-function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index: number, demoLayout: boolean) {
+function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index: number) {
   const [sx, sy] = positions.get(edge.source)!;
   const [tx, ty] = positions.get(edge.target)!;
-  const highlighted = selected === edge.source || selected === edge.target;
+  const current = detailTab === 'function' ? activeFunction : selected;
+  const highlighted = current === edge.source || current === edge.target;
   const color = highlighted ? 'active' : edge.kind;
   let path: string;
   if (sx === tx) {
     if (Math.abs(ty - sy) <= 152) {
       const below = sy < ty;
-      const x = sx + 88 + (demoLayout ? 0 : (index % 3 - 1) * 13);
+      const x = sx + 88 + (index % 3 - 1) * 13;
       const y1 = sy + (below ? 58 : 0);
       const y2 = ty + (below ? -5 : 63);
       path = `M ${x} ${y1} C ${x} ${(y1 + y2) / 2}, ${x} ${(y1 + y2) / 2}, ${x} ${y2}`;
@@ -386,11 +377,11 @@ function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index
     const direction = sx < tx ? 1 : -1;
     const start = sx + (direction > 0 ? 176 : 0);
     const end = tx + (direction > 0 ? -5 : 181);
-    const offset = 29 + (demoLayout && edge.source === demoSelection ? (ty - 255) * 0.06 : 0);
+    const offset = 29;
     const startY = sy + offset;
     const endY = ty + 29;
     const elbow = (start + end) / 2;
-    const cross = Math.abs(tx - sx) > 250 && demoLayout;
+    const cross = tx - sx > 250;
     const lane = Math.max(startY, endY) + 51;
     path = cross
       ? `M ${start} ${startY} C ${start + 26} ${startY} ${start + 26} ${lane} ${start + 62} ${lane} L ${end - 41} ${lane} C ${end - 13} ${lane} ${end - 22} ${endY} ${end} ${endY}`
@@ -403,19 +394,32 @@ function setupCanvas() {
   const stage = $('#stage');
   if (!stage) return;
   const content = graphContent();
-  const positions = content.demoLayout ? new Map(Object.entries(demoPositions)) : layout(content.nodes, content.edges);
-  if (content.demoLayout) world = { w: 704, h: 454 };
+  const positions = layout(content.nodes, content.edges);
   const markers = Object.entries(colors).map(([id, color]) => `<marker id="arrow-${id}" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><path d="M 0 0.5 L 6 3.5 L 0 6.5" fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.2"/></marker>`).join('');
-  const layers = content.demoLayout ? [['ENTRY POINT',28],['APPLICATION',264],['DEPENDENCIES',500]].map(([label, x]) => `<div class="layer-label" style="left:${x}px">${label}</div>`).join('') : '';
+  const columns = [...new Set([...positions.values()].map(([x]) => x))].sort((a, b) => a - b);
+  const layers = columns.map((x, index) => {
+    const members = content.nodes.filter(node => positions.get(node.id)![0] === x);
+    const label = columns.length === 1 ? 'Components' : index === 0 ? 'Starting points' :
+      index === columns.length - 1 ? 'Dependencies' : 'Layer ' + (index + 1);
+    return `<div class="diagram-zone" style="left:${x - 12}px;height:${world.h - 24}px"><strong>${label}</strong> · ${members.length}</div>`;
+  }).join('');
+  const activeId = detailTab === 'function' ? activeFunction : selected;
+  const connected = new Set([activeId]);
+  for (const edge of content.edges) {
+    if (edge.source === activeId) connected.add(edge.target);
+    if (edge.target === activeId) connected.add(edge.source);
+  }
   const cards = content.nodes.map(node => {
     const [x, y] = positions.get(node.id)!;
     const style = roleClass(node);
-    const nodeSelected = selected === node.id || detailTab !== 'overview' && node.path === selected && focus === node.path;
-    const subtitle = node.kind === 'group' ? (node.members?.length || 0) + ' source files' : node.kind === 'file' ? node.path?.split('/').slice(0, -1).join('/') || '/' : node.path ? node.path.split('/').pop() + ':' + node.line : '';
-    const name = node.label || node.name;
-    return `<button class="graph-node ${style} ${nodeSelected ? 'selected' : ''}" style="left:${x}px;top:${y}px" data-node="${attr(node.id)}" title="${attr((node.path || name) + ' · ' + roles[style].label)}" ${nodeSelected ? 'aria-pressed="true"' : ''}><span class="node-icon">${icon(node.kind === 'group' ? 'layers' : node.kind === 'file' ? roles[style].icon : 'code-xml')}</span><span class="node-copy"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(subtitle)}</small></span>${node.highImpact ? `<span class="node-impact" aria-label="High impact">${icon('zap')}</span>` : ''}</button>`;
+    const nodeSelected = selected === node.id || (detailTab === 'function' ? node.id === activeFunction : detailTab === 'trace' && node.path === selected && focus === node.path);
+    const subtitle = node.kind === 'group' ? (node.members?.length || 0) + ' files · ' + roles[style].label : node.kind === 'file' ? node.path?.split('/').slice(0, -1).join('/') || '/' : node.path ? node.path.split('/').pop() + ':' + node.line : '';
+    const shortName = node.name.split('/').pop()!;
+    const unique = node.kind === 'group' && !content.nodes.some(other => other !== node && other.name.split('/').pop() === shortName);
+    const name = unique ? shortName : node.label || node.name;
+    return `<button class="graph-node ${style} ${connected.size > 1 && !connected.has(node.id) ? 'subdued' : ''} ${nodeSelected ? 'selected' : ''}" style="left:${x}px;top:${y}px" data-node="${attr(node.id)}" title="${attr((node.path || node.name) + ' · ' + roles[style].label)}" ${nodeSelected ? 'aria-pressed="true"' : ''}><span class="node-icon">${icon(node.kind === 'group' ? 'layers' : node.kind === 'file' ? roles[style].icon : 'code-xml')}</span><span class="node-copy"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(subtitle)}</small></span>${node.highImpact ? `<span class="node-impact" aria-label="High impact">${icon('zap')}</span>` : ''}</button>`;
   }).join('');
-  $('#graph-world').innerHTML = content.nodes.length ? `${layers}<svg class="edges" style="width:${world.w}px;height:${world.h}px" aria-hidden="true"><defs>${markers}</defs>${[...content.edges].sort((a,b) => Number(a.source === selected || a.target === selected) - Number(b.source === selected || b.target === selected)).map((edge, index) => edgeDrawing(edge, positions, index, content.demoLayout)).join('')}</svg>${cards}` : '';
+  $('#graph-world').innerHTML = content.nodes.length ? `${layers}<svg class="edges" style="width:${world.w}px;height:${world.h}px" aria-hidden="true"><defs>${markers}</defs>${[...content.edges].sort((a,b) => Number(a.source === selected || a.target === selected) - Number(b.source === selected || b.target === selected)).map((edge, index) => edgeDrawing(edge, positions, index)).join('')}</svg>${cards}` : '';
   stage.querySelector('.empty-graph')?.remove();
   if (!content.nodes.length) stage.insertAdjacentHTML('beforeend', `<div class="empty-graph">${icon('search')}<strong>No relationships in this view</strong><span>Change the filters or select a different file.</span>${action('Reset filters', 'reset-filters', 'x', 'button soft')}</div>`);
   $('#graph-count').textContent = content.nodes.length + (content.nodes.length < content.total ? ' of ' + content.total : '') + (scope === 'modules' && edgeMode !== 'call' && edgeMode !== 'flow' ? ' modules' : edgeMode === 'call' || edgeMode === 'flow' ? ' graph nodes' : ' files') + ' · ' + content.edges.length + ' connections';
@@ -460,7 +464,7 @@ function setupCanvas() {
 function updateTransform() {
   const stage = $('#stage');
   if (!stage) return;
-  fit = Math.max(0.32, Math.min(1.23, (stage.clientWidth - 16) / world.w, (stage.clientHeight - 8) / world.h));
+  fit = Math.max(0.15, Math.min(1.23, (stage.clientWidth - 16) / world.w, (stage.clientHeight - 8) / world.h));
   const scale = fit * pan.zoom;
   const x = (stage.clientWidth - world.w * scale) / 2 + pan.x;
   const y = (stage.clientHeight - world.h * scale) / 2 + pan.y;
@@ -488,6 +492,107 @@ function relationList(title: string, relations: Edge[], direction: 'in' | 'out')
     }).join('') : '<p class="muted small">No matching references.</p>'}</section>`;
 }
 
+let activeFunction = '';
+
+function functionList(file: Node) {
+  const functions = graph.functions.filter(fn => fn.path === file.id);
+  if (!functions.length) return '';
+  return `<section class="inspector-section mentor"><h3>Functions</h3>${functions.map(fn =>
+    `<button class="mentor-row" data-pick="${attr(fn.id)}">${escapeHtml(fn.name)} <small>L${fn.line} →</small></button>`).join('')}</section>`;
+}
+
+function functionPanel(fn: Node) {
+  const { callers, tests } = evidence(graph, fn);
+  const site = (file: string, line: number) => localLink(file, line, escapeHtml(file) + ':' + line, 'inline-link');
+  const calls = graph.details[fn.path!]?.calls.filter(call => call.source === fn.id) || [];
+  const gaps = graph.details[fn.path!]?.gaps.filter(gap => gap.kind === 'call') || [];
+  const description = fn.documentation || `Takes ${fn.parameters?.join(', ') || 'no named parameters'}. ${calls.length ? 'Calls ' + [...new Set(calls.map(call => call.label))].join(', ') + '.' : 'No outgoing calls were resolved in this function.'}`;
+  return `<section class="inspector-section mentor">
+    <h3>${escapeHtml(fn.name)}()</h3>${site(fn.path!, fn.line!)}
+    <p>${escapeHtml(description)}</p>
+    ${fn.plan ? action('Test this change', 'draft-test', 'code-xml', 'button source-button') : '<p>Analyze the repository again to enable test drafting for this snapshot.</p>'}
+    <h3>Called by</h3>${callers.map((edge: Edge) => `<p>${escapeHtml(edge.caller)} · ${site(edge.sourceFile!, edge.line)}</p>`).join('') || '<p>No resolved direct callers.</p>'}
+    <h3>Related tests</h3><small>Static evidence · up to three calls</small>
+    ${tests.map((match: any) => `<p><strong>${match.reason}</strong><br>${site(match.file, match.line)}<br>${match.path.length ? match.path.map((call: Edge) => escapeHtml(call.label)).join(' → ') : 'Imports this file. A call to this function could not be established.'}</p>`).join('') || '<p>No related tests found in the analyzed files.</p>'}
+    ${gaps.length ? `<p>Unresolved call in this file at ${site(fn.path!, gaps[0].line)}. The analyzer could not identify an in-repository function body.</p>` : ''}
+    ${graph.coverage.unresolvedCalls ? '<small>External and dynamically selected calls may be missing.</small>' : ''}
+  </section>`;
+}
+
+function draftTest(fn: Node) {
+  const plan = fn.plan!;
+  const field = (label: string, key: string, value = '') =>
+    `<label>${label}<textarea name="${key}" rows="2" maxlength="1200">${escapeHtml(value)}</textarea></label>`;
+  showDialog('Test this change', fn.name + ' · ' + fn.path + ':' + fn.line, `<div class="mentor" id="draft">
+    <p><strong>${escapeHtml(fn.name)}(${escapeHtml(fn.parameters?.join(', '))})</strong></p>
+    <p>${escapeHtml(plan.framework)} · ${escapeHtml(plan.format)} · ${escapeHtml(plan.nearby || 'Node default, no nearby runner detected')}</p>
+    ${field('Intended behaviour change', 'intent')}
+    <div class="example-fields">${field('Arguments · JSON array', 'args') }${field('Expected result · JSON', 'result')}</div>
+    <button class="button soft" id="manual">Draft from example</button>
+    ${graph.ai ? '<button class="button soft" id="suggest">Suggest with AI</button>' : ''}
+    <p role="status" id="draft-status"></p><div id="cases"></div><div id="output"></div></div>`);
+  const root = $('#draft');
+  const status = $('#draft-status');
+  const review = $('#cases');
+  const output = $('#output');
+  const read = (name: string, parent: HTMLElement = root) => parent.querySelector<HTMLTextAreaElement>('[name="' + name + '"]')!.value.trim();
+  let revision = 0;
+  root.oninput = event => {
+    revision++;
+    output.replaceChildren();
+    status.textContent = '';
+    if (!review.contains(event.target as HTMLElement)) review.replaceChildren();
+  };
+  async function propose(ai: boolean) {
+    const intent = read('intent');
+    const current = ++revision;
+    review.replaceChildren();
+    output.replaceChildren();
+    status.textContent = intent ? clarification(intent) : 'Describe the intended change first.';
+    if (status.textContent) return;
+    try {
+      status.textContent = 'Preparing cases…';
+      const cases = ai ? (await getJson<{cases: any[]}>('/api/analyses/' + graphId + '/cases', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: fn.id, intent }),
+      })).cases : draftCases(intent, read('args'), read('result'));
+      if (revision !== current || !root.isConnected) return;
+      status.textContent = ai ? 'AI draft · review each assumption' : cases.length > 1 ? 'Rule-based boundary draft · review each assumption' : 'Manual draft · complete the example before approval';
+      review.innerHTML = cases.map(item => `<fieldset><legend>Requirement · ${escapeHtml(intent)}</legend>
+        ${field('Test name', 'name', item.name)}
+        ${field('Arguments · JSON array', 'inputs', item.inputs)}
+        ${field('Expected result · JSON', 'expected', item.expected)}
+        ${field('Why it matters', 'why', item.why)}
+        ${field('Assumption to confirm', 'assumption', item.assumption)}</fieldset>`).join('') +
+        '<button class="button source-button" id="approve">Confirm assumptions and approve</button>';
+      root.querySelector<HTMLElement>('#approve')!.onclick = () => {
+        try {
+          const edited = Array.from(review.querySelectorAll('fieldset'), box =>
+            Object.fromEntries(['name','inputs','expected','why','assumption'].map(key => [key, read(key, box)])));
+          const result = exportTest(fn, intent, edited);
+          output.innerHTML = `<h3>${result.outline ? 'Test outline' : 'Node test · run locally'}</h3><code>${escapeHtml(result.destination)}</code>
+            <pre>${escapeHtml(result.text)}</pre><button class="button soft" id="copy-test">Copy test</button>
+            <button class="button soft" id="download-test">Download test file</button><p role="status"></p>`;
+          $('#copy-test').onclick = async () => {
+            try { await navigator.clipboard.writeText(result.text); $('#output p').textContent = 'Copied.'; }
+            catch { $('#output p').textContent = 'Clipboard unavailable. Select the preview to copy it.'; }
+          };
+          $('#download-test').onclick = () => {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(new Blob([result.text], { type: 'text/plain' }));
+            link.download = result.destination.split('/').pop()!;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+          };
+        } catch { output.textContent = 'Complete each field. Include all required arguments in a JSON array and valid JSON for the result, including quotes around strings.'; }
+        output.scrollIntoView({ block: 'nearest' });
+      };
+    } catch (error) { if (current === revision) status.textContent = (error as Error).message; }
+  }
+  $('#manual').onclick = () => propose(false);
+  if (graph.ai) $('#suggest').onclick = () => propose(true);
+  root.querySelector('textarea')?.focus();
+}
+
 function inspector() {
   const node = nodeMap.get(selected);
   if (!node) return '';
@@ -501,10 +606,14 @@ function inspector() {
   const incoming = file ? dependencyEdges.filter(e => e.target === node.id) : [];
   const runtime = node.impact;
   let content = '';
-  if (detailTab === 'trace' && file) {
-    content = tracePanel(node);
+  const fn = nodeMap.get(activeFunction);
+  if (detailTab === 'function' && fn?.path === node.id) {
+    content = functionPanel(fn) + functionList(node);
+  } else if (detailTab === 'trace' && file) {
+    content = functionList(node) + tracePanel(node);
   } else {
     content = `${summary ? `<section class="inspector-section summary"><h3>${icon('sparkles')}${summaryLabel}</h3><p>${escapeHtml(summary.text)}</p>${summary.unavailable ? '<p class="small muted">AI summary is currently unavailable.</p>' : ''}${summary.citations.length ? `<div class="summary-citations">${summary.citations.map(at => localLink(at.path, at.line, escapeHtml(at.path.split('/').pop()) + ':' + at.line, 'source-citation')).join('')}</div>` : ''}</section>` : ''}
+      ${file ? functionList(node) : ''}
       ${runtime ? `<div class="impact-box"><span class="impact-icon">${icon('activity')}</span><div><strong>${node.highImpact ? 'High structural impact' : 'Structural impact'}</strong><small>${runtime.files} upstream ${runtime.files === 1 ? 'file' : 'files'} · ${runtime.groups} ${runtime.groups === 1 ? 'module' : 'modules'}${runtime.typeOnly ? ' · +' + runtime.typeOnly + ' type-only' : ''}</small></div></div>` : ''}
       ${file ? relationList('Depends on', outgoing, 'out') + relationList('Used by', incoming, 'in') : ''}
       ${module ? `<section class="inspector-section relationship"><h3>${icon('files')}Source files <span class="count-pill">${node.members?.length || 0}</span></h3>${(node.members || []).slice(0, 40).map(id => `<div class="relation-row"><button class="relation-file" data-pick="${attr(id)}">${icon('file-code-2')}<span>${escapeHtml(nodeMap.get(id)?.name || id)}</span></button></div>`).join('')}</section>` : ''}
@@ -532,7 +641,7 @@ function tracePanel(node: Node) {
   const shown = trace.length ? trace : flows.slice(0, 12);
   return `<section class="inspector-section trace-section"><h3>${icon('workflow')}Function calls <span class="count-pill">${details?.calls.length || 0}</span></h3>
       ${action('Show call graph','calls','git-fork','link-button')}
-      ${details?.calls.length ? details.calls.slice(0, 18).map(call => `<div class="trace-row"><button class="relation-file" data-pick="${attr(call.targetFile)}"><span>${escapeHtml(call.caller)} → ${escapeHtml(call.label)}</span></button>${localLink(node.id, call.line, 'L' + call.line, 'line-link')}</div>`).join('') : '<p class="small muted">No resolved calls from this file.</p>'}
+      ${details?.calls.length ? details.calls.slice(0, 18).map(call => `<div class="trace-row"><button class="relation-file" data-pick="${attr(call.target)}"><span>${escapeHtml(call.caller)} → ${escapeHtml(call.label)}</span></button>${localLink(node.id, call.line, 'L' + call.line, 'line-link')}</div>`).join('') : '<p class="small muted">No resolved calls from this file.</p>'}
     </section>
     <section class="inspector-section trace-section"><h3>${icon('route')}Data flow</h3>
     ${action('Show data-flow graph','flow','git-merge','link-button')}
@@ -608,8 +717,9 @@ async function openGraph(id: string) {
   graph = next;
   graphId = id;
   nodeMap = new Map([...graph.nodes, ...graph.groups, ...graph.functions, ...graph.flowSteps].map(node => [node.id, node]));
-  scope = graph.repo.demo ? 'files' : 'modules';
-  selected = graph.repo.demo ? demoSelection : '';
+  scope = graph.groups.length > 1 ? 'modules' : 'files';
+  selected = '';
+  activeFunction = '';
   view = 'graph';
   role = 'all';
   query = '';
@@ -705,11 +815,12 @@ async function loadNeighborhood() {
 function chooseNode(id: string) {
   const node = nodeMap.get(id);
   if (!node) return;
+  activeFunction = node.kind === 'function' ? node.id : '';
   const fromTrace = node.kind !== 'file' && node.kind !== 'group';
   selected = fromTrace ? node.path || '' : id;
   if (!selected) return;
   if (fromTrace) {
-    detailTab = 'trace';
+    detailTab = activeFunction ? 'function' : 'trace';
   } else {
     detailTab = edgeMode === 'flow' || edgeMode === 'call' ? 'trace' : 'overview';
   }
@@ -785,6 +896,11 @@ function clearFocus() {
 function onAction(name: string) {
   switch (name) {
     case 'graph': case 'files': case 'path': changeView(name); return;
+    case 'draft-test': {
+      const fn = nodeMap.get(activeFunction);
+      if (fn?.plan) draftTest(fn);
+      return;
+    }
     case 'menu': mobileMenu = !mobileMenu; render(); return;
     case 'coverage': showCoverage(); return;
     case 'close-dialog': ($('#dialog') as HTMLDialogElement).close(); return;

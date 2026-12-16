@@ -47,3 +47,18 @@ Set `OPENAI_API_KEY` before starting to enable evidence-based summaries for insp
 - `GET /api/analyses/:id/summary?node=...` returns the component summary.
 
 Run `npm test` to check import direction, alias and package resolution, type-only impact, cycle handling, computed calls, onboarding, and the request-to-storage value trace.
+
+## Test this change
+
+Use Node 24 for the demo. Open [Northstar Orders](/workspace?analysis=demo) on the running site. Follow the arrows from a component to its dependencies. Select **utils**, then **Expand module**, **currency.ts**, **Calls & flow**, and **normalizeCurrency**. Click the direct test link to inspect the highlighted call, close the preview, and select **Test this change**.
+
+1. Enter “Whitespace-only currency codes should return USD”.
+2. Enter `["   "]` as the arguments and `"USD"` as the expected JSON result.
+3. Choose **Draft from example**, review the editable fields, then **Confirm assumptions and approve**.
+4. Download the test into `fixture/test/currency.change.test.mjs`. From the repository root run `node --test fixture/test/currency.change.test.mjs`. The current function returns an empty string. In a local copy change the return expression in `fixture/src/utils/currency.ts` to `value.trim().toUpperCase() || 'USD'` and run the command again. The regression test in `test/mentor.test.mjs` performs both checks in an isolated temporary directory, along with an inventory example.
+
+Function evidence is available for JavaScript and TypeScript. Older snapshots need a fresh analysis for export metadata. Matching uses symbol IDs and shows the strongest evidence per test file, following up to three resolved calls. File references establish only an import. These results describe static relationships. Dynamic dispatch, test naming conventions, and skipped files can leave gaps.
+
+The manual editor accepts JSON arguments and JSON return values. Simple numeric qualification rules can produce editable boundary cases. Optional AI suggestions send the requirement, function name, parameters and runner metadata to the configured summary model. Each proposal needs review. Node test exports assume a directly importable function and a compatible local runtime. TypeScript may require the project's loader, particularly for aliases and extensionless imports. The suggested path is relative to the analyzed repository. Other detected runners, private functions and unsupported module setups get outlines. Mocks, exceptions, side effects and complex setup require manual adaptation. RepoAtlas never runs tests from imported repositories.
+
+Run `npm test` and `npm run build`. For the browser check install Playwright locally with `npm install --no-save --package-lock=false playwright`, run `npx playwright install chromium`, then `node test/browser.mjs`.
