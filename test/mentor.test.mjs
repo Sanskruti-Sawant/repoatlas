@@ -51,13 +51,19 @@ async function verifyChange(files, fn, intent, cases, replacement) {
       await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
       await writeFile(path.join(dir, file), file === draft.destination ? draft.text : files.get(file));
     }
-    const run = () => spawnSync(process.execPath, ['--test', draft.destination], { cwd: dir, encoding: 'utf8' });
+    // A nested Node test runner skips discovery when it inherits the parent context.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const run = () => spawnSync(process.execPath, ['--test', '--test-reporter=tap', draft.destination], {
+      cwd: dir, encoding: 'utf8', env,
+    });
     const old = run();
-    assert.equal(old.status, 1);
+    assert.equal(old.status, 1, old.stdout + old.stderr);
     assert.match(old.stdout, /ERR_ASSERTION|Expected values/);
     await writeFile(path.join(dir, fn.path), replacement);
     const next = run();
     assert.equal(next.status, 0, next.stdout + next.stderr);
+    assert.match(next.stdout, /# pass [1-9]/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
