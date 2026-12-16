@@ -1,0 +1,47 @@
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+
+const server = spawn(process.execPath, ['src/server.mjs'], {
+  env: { ...process.env, PORT: '4312', OPENAI_API_KEY: '' }, stdio: ['ignore','pipe','inherit'],
+});
+let browser;
+try {
+  await once(server.stdout, 'data', { signal: AbortSignal.timeout(15000) });
+  browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('http://127.0.0.1:4312/workspace?analysis=demo');
+  await page.locator('[data-node="group:src/utils"]').click();
+  await page.locator('[data-action="expand-module"]').click();
+  await page.locator('[data-node="src/utils/currency.ts"]').click();
+  await page.locator('[data-detail="trace"]').click();
+  await page.locator('.mentor-row').filter({ hasText: 'normalizeCurrency' }).click();
+  await page.getByText('Direct call', { exact: true }).first().waitFor();
+  await page.locator('.mentor [data-source="test/currency.test.mjs"]').first().click();
+  await page.locator('.source-preview .line-highlight').waitFor();
+  await page.locator('[data-action="close-dialog"]').click();
+  await page.getByText('Test this change', { exact: true }).click();
+  await page.fill('[name=intent]', 'Whitespace-only currency codes should return USD');
+  await page.fill('[name=args]', '["   "]');
+  await page.fill('[name=result]', '"USD"');
+  await page.click('#manual');
+  await page.fill('[name=name]', 'blank currency defaults to USD');
+  await page.click('#approve');
+  assert.equal(await page.locator('#output code').innerText(), 'test/currency.change.test.mjs');
+  const download = page.waitForEvent('download');
+  await page.click('#download-test');
+  const file = await download;
+  assert.equal(file.suggestedFilename(), 'currency.change.test.mjs');
+  const code = await readFile(await file.path(), 'utf8');
+  assert.match(code, /blank currency defaults to USD/);
+  assert.match(code, /normalizeCurrency/);
+  assert.deepEqual(errors, []);
+  console.log('Verified diagram → function → source evidence → edited Node test download');
+} finally {
+  await browser?.close();
+  server.kill();
+}
