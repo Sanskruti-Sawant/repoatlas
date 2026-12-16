@@ -2,7 +2,9 @@ import ts from 'typescript';
 import path from 'node:path/posix';
 import { analyzeAdditionalLanguages, scriptPattern, sourceLanguage, supportedLanguages } from './source-languages.mjs';
 
-export const VERSION = '1.1.0';
+import { inspectFunctions } from './function-info.mjs';
+
+export const VERSION = '1.2.0';
 const sourcePath = file => '/repo/' + file;
 const relative = file => file.slice(6);
 const roles = {
@@ -381,6 +383,7 @@ export function analyze(files, repo) {
       mode: 'static', citations: members.slice(0, 2).map(node => ({ path: node.path, line: 1 })),
     };
   }
+  inspectFunctions(functions, files, packages, nearest, checker);
   const nodeList = [...nodes.values()].sort((a, b) => a.path.localeCompare(b.path));
   const groupList = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
   const languages = {};
