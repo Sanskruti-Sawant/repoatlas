@@ -40,9 +40,9 @@ export function clarification(intent) {
 
 export function draftCases(intent, args, expected) {
   const boundary = intent.replace(/(\d),(?=\d{3}\b)/g, '$1').match(/-?\d+(?:\.\d+)?/g);
-  const lower = /at least|or more|>=|greater than|above|\bover\b/i.test(intent);
-  const upper = /at most|or less|<=|less than|below|\bunder\b/i.test(intent);
-  if (boundary?.length === 1 && lower !== upper && /\b(?:qualifies|qualify|eligible|return[s]? true)\b/i.test(intent)
+  const lower = /at least|or more|>|greater than|above|\bover\b/i.test(intent);
+  const upper = /at most|or less|<|less than|below|\bunder\b/i.test(intent);
+  if (!args.trim() && !expected.trim() && boundary?.length === 1 && lower !== upper && /\b(?:qualifies|qualify|eligible|return[s]? true)\b/i.test(intent)
       && !/\b(?:no|never|not|false|unless|except)\b/i.test(intent)) {
     const threshold = Number(boundary[0]);
     const inclusive = /at least|at most|or more|or less|[<>]=|inclusive/i.test(intent);
@@ -72,12 +72,16 @@ export function exportTest(fn, intent, cases) {
   const { destination, specifier, framework, binding, format, issue } = fn.plan;
   const reason = issue || (!binding ? 'A direct public export is required. Select a public caller or supply a wrapper.' : '');
   if (reason) return { destination: destination + '.txt', outline: true, text: reason + '\n' + framework + ' outline\n' + intent + '\n' + JSON.stringify(cases, null, 2) };
+  const reviewed = validateCases(cases);
+  if (reviewed.some(item => JSON.parse(item.inputs).length < fn.plan.required)) {
+    throw Error('Include all required function arguments.');
+  }
   const quote = JSON.stringify;
   const esm = format === 'ESM';
   const lines = esm
     ? ["import test from 'node:test';", "import assert from 'node:assert/strict';", 'import * as subject from ' + quote(specifier) + ';']
     : ["const test = require('node:test');", "const assert = require('node:assert/strict');", 'const subject = require(' + quote(specifier) + ');'];
-  for (const item of validateCases(cases)) {
+  for (const item of reviewed) {
     const target = binding === 'module.exports' ? 'subject' : 'subject[' + quote(binding) + ']';
     lines.push('', 'test(' + quote(item.name) + ', async () => {',
       '  const args = JSON.parse(' + quote(item.inputs) + ');',

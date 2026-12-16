@@ -83,3 +83,19 @@ test('Northstar manual draft checks the intended currency change without AI', as
   const cases = draftCases(intent, '["   "]', '"USD"');
   await verifyChange(files, fn, intent, cases, files.get(fn.path).replace('toUpperCase()', "toUpperCase() || 'USD'"));
 });
+
+test('identify CommonJS, non-Node runners and inaccessible declarations from source', () => {
+  const source = new Map([
+    ['lib.cjs', 'function rate(n) { return n } module.exports = rate;'],
+    ['helper.js', 'function privateHelper() { return 0 }'],
+    ['web/package.json', '{"devDependencies":{"vitest":"1"}}'],
+    ['web/count.mjs', 'export function count() { return 1 }'],
+  ]);
+  const result = analyze(source, { name: 'formats' });
+  const find = name => result.functions.find(fn => fn.name === name);
+  const cases = draftCases('Echo the argument', '[2]', '2');
+  assert.match(exportTest(find('rate'), 'Echo', cases).text, /require\("\.\/lib.cjs"\)/);
+  assert.throws(() => exportTest(find('rate'), 'Echo', draftCases('Echo', '[]', '2')));
+  assert.ok(exportTest(find('privateHelper'), 'Echo', cases).outline);
+  assert.ok(exportTest(find('count'), 'Echo', cases).outline);
+});

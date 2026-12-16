@@ -403,13 +403,21 @@ function setupCanvas() {
       index === columns.length - 1 ? 'Dependencies' : 'Layer ' + (index + 1);
     return `<div class="diagram-zone" style="left:${x - 12}px;height:${world.h - 24}px"><strong>${label}</strong> · ${members.length}</div>`;
   }).join('');
+  const activeId = detailTab === 'function' ? activeFunction : selected;
+  const connected = new Set([activeId]);
+  for (const edge of content.edges) {
+    if (edge.source === activeId) connected.add(edge.target);
+    if (edge.target === activeId) connected.add(edge.source);
+  }
   const cards = content.nodes.map(node => {
     const [x, y] = positions.get(node.id)!;
     const style = roleClass(node);
     const nodeSelected = selected === node.id || (detailTab === 'function' ? node.id === activeFunction : detailTab === 'trace' && node.path === selected && focus === node.path);
     const subtitle = node.kind === 'group' ? (node.members?.length || 0) + ' files · ' + roles[style].label : node.kind === 'file' ? node.path?.split('/').slice(0, -1).join('/') || '/' : node.path ? node.path.split('/').pop() + ':' + node.line : '';
-    const name = node.kind === 'group' ? node.name.split('/').pop()! : node.label || node.name;
-    return `<button class="graph-node ${style} ${nodeSelected ? 'selected' : ''}" style="left:${x}px;top:${y}px" data-node="${attr(node.id)}" title="${attr((node.path || node.name) + ' · ' + roles[style].label)}" ${nodeSelected ? 'aria-pressed="true"' : ''}><span class="node-icon">${icon(node.kind === 'group' ? 'layers' : node.kind === 'file' ? roles[style].icon : 'code-xml')}</span><span class="node-copy"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(subtitle)}</small></span>${node.highImpact ? `<span class="node-impact" aria-label="High impact">${icon('zap')}</span>` : ''}</button>`;
+    const shortName = node.name.split('/').pop()!;
+    const unique = node.kind === 'group' && !content.nodes.some(other => other !== node && other.name.split('/').pop() === shortName);
+    const name = unique ? shortName : node.label || node.name;
+    return `<button class="graph-node ${style} ${connected.size > 1 && !connected.has(node.id) ? 'subdued' : ''} ${nodeSelected ? 'selected' : ''}" style="left:${x}px;top:${y}px" data-node="${attr(node.id)}" title="${attr((node.path || node.name) + ' · ' + roles[style].label)}" ${nodeSelected ? 'aria-pressed="true"' : ''}><span class="node-icon">${icon(node.kind === 'group' ? 'layers' : node.kind === 'file' ? roles[style].icon : 'code-xml')}</span><span class="node-copy"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(subtitle)}</small></span>${node.highImpact ? `<span class="node-impact" aria-label="High impact">${icon('zap')}</span>` : ''}</button>`;
   }).join('');
   $('#graph-world').innerHTML = content.nodes.length ? `${layers}<svg class="edges" style="width:${world.w}px;height:${world.h}px" aria-hidden="true"><defs>${markers}</defs>${[...content.edges].sort((a,b) => Number(a.source === selected || a.target === selected) - Number(b.source === selected || b.target === selected)).map((edge, index) => edgeDrawing(edge, positions, index)).join('')}</svg>${cards}` : '';
   stage.querySelector('.empty-graph')?.remove();
@@ -516,6 +524,7 @@ function draftTest(fn: Node) {
   const field = (label: string, key: string, value = '') =>
     `<label>${label}<textarea name="${key}" rows="2" maxlength="1200">${escapeHtml(value)}</textarea></label>`;
   showDialog('Test this change', fn.name + ' · ' + fn.path + ':' + fn.line, `<div class="mentor" id="draft">
+    <p><strong>${escapeHtml(fn.name)}(${escapeHtml(fn.parameters?.join(', '))})</strong></p>
     <p>${escapeHtml(plan.framework)} · ${escapeHtml(plan.format)} · ${escapeHtml(plan.nearby || 'Node default, no nearby runner detected')}</p>
     ${field('Intended behaviour change', 'intent')}
     <div class="example-fields">${field('Arguments · JSON array', 'args') }${field('Expected result · JSON', 'result')}</div>
@@ -574,7 +583,7 @@ function draftTest(fn: Node) {
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 30000);
           };
-        } catch { output.textContent = 'Complete each field. Use a JSON array for arguments and valid JSON for the result, including quotes around strings.'; }
+        } catch { output.textContent = 'Complete each field. Include all required arguments in a JSON array and valid JSON for the result, including quotes around strings.'; }
         output.scrollIntoView({ block: 'nearest' });
       };
     } catch (error) { if (current === revision) status.textContent = (error as Error).message; }

@@ -694,3 +694,6 @@ dialog::backdrop{background:#090614a8;backdrop-filter:blur(2px)}
 .mentor legend,.mentor code,.mentor [role=status]{color:var(--accent)}
 .mentor .button{margin:5px 0;max-width:100%;white-space:normal;height:auto;min-height:36px}
 .example-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.graph-node.subdued{opacity:.48}
+.graph-node.subdued:hover,.graph-node.subdued:focus-visible{opacity:1}
+.graph-node{transition:opacity .15s ease,border-color .15s ease}

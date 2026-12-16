@@ -31,15 +31,28 @@ export function inspectFunctions(functions, files, packages, nearest, checker) {
         : /\.[jt]sx$/.test(fn.path) || /[?#%\\]/.test(fn.path) ? 'This module needs a project-specific loader or import path.'
         : /[.]ts$/.test(fn.path) && format === 'CommonJS' ? 'Confirm the project TypeScript loader before importing this module.' : '';
       const bindings = new Map();
+      // Bind simple CommonJS assignments only when the right side identifies the declaration.
+      for (const statement of sf.statements) {
+        if (!ts.isExpressionStatement(statement) || !ts.isBinaryExpression(statement.expression)) continue;
+        const { left, right, operatorToken } = statement.expression;
+        if (operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isIdentifier(right)) continue;
+        const match = left.getText(sf).match(/^(?:module\.)?exports\.([\w$]+)$|^module\.exports$/);
+        if (!match) continue;
+        const target = checker.getSymbolAtLocation(right);
+        for (const decl of target?.declarations || []) bindings.set(decl, match[1] || 'module.exports');
+      }
       for (const symbol of sf.symbol ? checker.getExportsOfModule(sf.symbol) : []) {
         const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-        for (const decl of target.declarations || []) bindings.set(decl, symbol.name);
+        for (const decl of target.declarations || []) {
+          if (!bindings.has(decl) && !['export=', '__esModule'].includes(symbol.name)) bindings.set(decl, symbol.name);
+        }
       }
       cache.set(fn.path, { bindings, plan: { destination, specifier, framework, format, issue, nearby: nearby?.file } });
     }
     const { bindings, plan } = cache.get(fn.path);
     const binding = bindings.get(declaration);
-    fn.plan = { ...plan, binding, issue: syntax.asteriskToken ? 'A generator requires an explicit iteration setup.' : plan.issue };
+    const required = syntax.parameters.filter(p => !p.initializer && !p.questionToken && !p.dotDotDotToken).length;
+    fn.plan = { ...plan, required, binding, issue: syntax.asteriskToken ? 'A generator requires an explicit iteration setup.' : plan.issue };
     fn.parameters = syntax.parameters.map(p => p.name.getText(sf).slice(0, 60)).slice(0, 12);
     fn.documentation = ts.getJSDocCommentsAndTags(declaration).find(tag => typeof tag.comment === 'string')?.comment?.slice(0, 400);
   }
