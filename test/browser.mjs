@@ -39,6 +39,12 @@ try {
   const code = await readFile(await file.path(), 'utf8');
   assert.match(code, /blank currency defaults to USD/);
   assert.match(code, /normalizeCurrency/);
+  await page.goto('http://127.0.0.1:4312/');
+  await page.locator('.tour a[href$="#functions"]').click();
+  await page.fill('#graph-search', 'normalizeCurrency');
+  await page.locator('.function-result').filter({ hasText: 'normalizeCurrency' }).click();
+  await page.locator('[data-action="draft-test"]').waitFor();
+  assert.equal(new URL(page.url()).hash, '#architecture');
   assert.deepEqual(errors, []);
   console.log('Verified diagram → function → source evidence → edited Node test download');
 } finally {

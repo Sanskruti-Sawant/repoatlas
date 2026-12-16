@@ -18,32 +18,23 @@
       <div class="hero-art" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-frame">
-        <div class="hero-grid" aria-hidden="true"></div>
-        <header class="hero-header">
-          <a class="hero-brand" href="#top" aria-label="RepoAtlas home">
-            <span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="38" height="38"></span>
-            <span>RepoAtlas</span>
-          </a>
-          <nav class="glass-menu" aria-label="RepoAtlas navigation">
-            <a href="/workspace#architecture" aria-label="Architecture graph">Architecture<span> graph</span></a>
-            <a href="/workspace#onboarding" aria-label="Onboarding path">Onboarding<span> path</span></a>
-            <a href="/workspace#repository-files" aria-label="Repository files"><span>Repository </span>files</a>
-            <a href="/workspace#analysis-coverage" aria-label="Analysis coverage">Coverage</a>
+        <header class="site-head">
+          <a class="site-brand" href="/"><img src="/repoatlas-mark.png" alt="" width="48" height="48">RepoAtlas</a>
+          <nav aria-label="Main navigation">
+            <a href="/workspace?analysis=demo">Explore the demo</a>
+            <a href="https://github.com/Sanskruti-Sawant/repoatlas">GitHub <span data-landing-icon="arrow-up-right"></span></a>
           </nav>
-          <a class="glass-open" href="/workspace">Open workspace <span class="glass-arrow" aria-hidden="true"></span></a>
         </header>
         <div class="hero-copy">
-          <p class="hero-label">Repository architecture navigator</p>
-          <h1 id="hero-title">Repo<em>Atlas</em></h1>
-          <p class="hero-description">Explore the structure of a GitHub repository. Trace dependencies and find where to start.</p>
+          <h1 id="hero-title">Find your way<br> through a <em>codebase.</em></h1>
+          <p>Map a GitHub repository, follow its dependencies and see which files to read first.</p>
+          <form class="repo-form" action="/workspace">
+            <label class="repo-input"><span data-landing-icon="github"></span><input name="repo" type="url" required aria-label="Public GitHub repository URL" placeholder="https://github.com/owner/repository" autocapitalize="none" spellcheck="false"></label>
+            <button class="button primary">Analyze repository <span data-landing-icon="arrow-right"></span></button>
+          </form>
+          <small>Public repositories · JavaScript, TypeScript, Python, Java and Go</small>
         </div>
-        <a class="hero-scroll" href="#connect">
-          <span class="hero-scroll-icon" aria-hidden="true">↓</span>
-          <span>Scroll to connect</span>
-        </a>
-        <div class="hero-orbit hero-orbit-inner" aria-hidden="true"></div>
-        <div class="hero-orbit hero-orbit-outer" aria-hidden="true"></div>
-        <div class="hero-star" aria-hidden="true"></div>
+        <a class="hero-scroll" href="#connect"><span data-landing-icon="arrow-down-right"></span> Try Northstar Orders</a>
       </div>
     </div>
   </section>
@@ -51,54 +42,16 @@
     <div class="workspace-blend" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
     <div class="glass-pour" aria-hidden="true"></div>
     <div class="repo-entry-content">
-      <div class="repo-entry-heading">
-        <h2 id="connect-title">Connect a repository</h2>
-        <p>Explore how the files, modules, and functions in a public GitHub repository fit together.</p>
+      <div>
+        <h2 id="connect-title">Northstar <em>Orders</em></h2>
+        <p>Explore a sample TypeScript service that validates orders, charges payments and saves receipts.</p>
+        <a class="button primary" href="/workspace?analysis=demo">Open example <span data-landing-icon="arrow-right"></span></a>
       </div>
-      <div class="repo-network" aria-hidden="true">
-        <svg class="network-lines" viewBox="0 0 720 230" fill="none" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="network-stroke" x1="0" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
-              <stop stop-color="#5b4774" stop-opacity=".28"/>
-              <stop offset=".5" stop-color="#a78bcc" stop-opacity=".72"/>
-              <stop offset="1" stop-color="#5b4774" stop-opacity=".28"/>
-            </linearGradient>
-          </defs>
-          <g class="network-orbits">
-            <ellipse cx="360" cy="115" rx="125" ry="95"/>
-            <ellipse cx="360" cy="115" rx="193" ry="81"/>
-            <ellipse cx="360" cy="115" rx="262" ry="61"/>
-          </g>
-          <g class="network-connections">
-            <path d="M86 115H360"/>
-            <path d="M191 55H249Q271 55 282 75L304 96Q318 115 340 115H360"/>
-            <path d="M242 177H270Q291 177 305 158L323 133Q338 115 360 115"/>
-            <path d="M529 55H475Q453 55 441 75L418 96Q405 115 382 115H360"/>
-            <path d="M634 115H360"/>
-            <path d="M478 177H450Q429 177 415 158L397 133Q382 115 360 115"/>
-          </g>
-          <g class="network-pulses">
-            <path pathLength="100" d="M86 115H360"/>
-            <path pathLength="100" d="M191 55H249Q271 55 282 75L304 96Q318 115 340 115H360"/>
-            <path pathLength="100" d="M242 177H270Q291 177 305 158L323 133Q338 115 360 115"/>
-            <path pathLength="100" d="M529 55H475Q453 55 441 75L418 96Q405 115 382 115H360"/>
-            <path pathLength="100" d="M634 115H360"/>
-            <path pathLength="100" d="M478 177H450Q429 177 415 158L397 133Q382 115 360 115"/>
-          </g>
-        </svg>
-        <span class="network-node node-left" data-landing-icon="layers"></span>
-        <span class="network-node node-left-top" data-landing-icon="git-branch"></span>
-        <span class="network-node node-left-bottom" data-landing-icon="file-code-2"></span>
-        <span class="network-node node-right-top" data-landing-icon="git-fork"></span>
-        <span class="network-node node-right" data-landing-icon="boxes"></span>
-        <span class="network-node node-right-bottom" data-landing-icon="code-xml"></span>
-        <span class="network-hub" data-landing-icon="github"></span>
-      </div>
-      <a class="repo-connect-link" href="/workspace#add-repository">
-        <span class="repo-connect-icon" data-landing-icon="github" aria-hidden="true"></span>
-        <span>Add GitHub repo link</span>
-        <span class="repo-connect-arrow" data-landing-icon="arrow-up-right" aria-hidden="true">↗</span>
-      </a>
+      <nav class="tour" aria-label="Explore Northstar Orders">
+        <a href="/workspace?analysis=demo#onboarding">Where should I start reading?<small>Follow the onboarding path from the server to a test.</small></a>
+        <a href="/workspace?analysis=demo#repository-files">What does each file do?<small>Browse source files and inspect their dependencies.</small></a>
+        <a href="/workspace?analysis=demo#functions">How do I test a change?<small>Choose a function, check its callers and draft a test.</small></a>
+      </nav>
     </div>
   </main>
 </body>

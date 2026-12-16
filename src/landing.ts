@@ -75,13 +75,19 @@ document.querySelectorAll<HTMLElement>('[data-landing-icon]').forEach(element =>
   element.innerHTML = icons[element.dataset.landingIcon || ''] || '';
 });
 
+// Keep the repository URL out of navigation history and server access logs.
+document.querySelector<HTMLFormElement>('.repo-form')!.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget as HTMLFormElement;
+  try {
+    sessionStorage.setItem('repoatlas:pending', String(new FormData(form).get('repo')));
+    location.assign('/workspace#submit');
+  } catch {
+    location.assign('/workspace#add-repository');
+  }
+});
+
 window.addEventListener('hashchange', redirectLegacyWorkspaceLink);
 redirectLegacyWorkspaceLink();
 mountGlassPour(intro, continuation, reduceMotion);
 void mountHeroMotion(intro.querySelector<HTMLElement>('.hero')!, continuation, reduceMotion);
-
-const network = document.querySelector<HTMLElement>('.repo-network')!;
-const networkVisibility = new IntersectionObserver(([entry]) => {
-  network.toggleAttribute('data-in-view', entry.isIntersecting);
-});
-networkVisibility.observe(network);

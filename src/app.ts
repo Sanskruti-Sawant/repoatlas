@@ -2,7 +2,7 @@ import { evidence, clarification, draftCases, exportTest } from './mentor.mjs';
 import { icons } from './icons';
 
 type Summary = { text: string; mode: string; citations: {path: string; line: number}[]; unavailable?: boolean };
-type Node = { plan?: { framework: string; format: string; nearby?: string }; documentation?: string; parameters?: string[]; id: string; name: string; kind: string; path?: string; group?: string; language?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
+type Node = { plan?: { binding?: string; issue?: string; framework: string; format: string; nearby?: string }; documentation?: string; parameters?: string[]; id: string; name: string; kind: string; path?: string; group?: string; language?: string; role: string; roles?: string[]; evidence?: Record<string, string>; highImpact?: boolean; impact?: { files: number; groups: number; typeOnly: number }; members?: string[]; summary?: Summary; exports?: string[]; label?: string; line?: number };
 type Edge = {source: string; target: string; kind: string; status: string; line: number; label: string; sourceFile?: string; targetFile?: string; path?: string; targetLine?: number; caller?: string};
 type Step = { id: string; reason: string; from?: string; relation?: string; line: number; targetLine?: number };
 type Graph = {
@@ -46,7 +46,7 @@ let progress = '';
 let submitting = false;
 let repoValue = '';
 let mobileMenu = false;
-let pan = { x: 0, y: 0, zoom: 1 };
+let pan = { x: 0, y: 0, zoom: 0 };
 let world = { w: 700, h: 455 };
 let fit = 1;
 let drag: { x: number; y: number; startX: number; startY: number; id: number } | null = null;
@@ -76,39 +76,31 @@ function repositoryLabel() {
 
 function sidebar() {
   return `<aside class="sidebar ${mobileMenu ? 'mobile-open' : ''}">
-    <button class="wordmark" data-nav="graph"><span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="38" height="38"></span><span><strong>RepoAtlas</strong><small>ARCHITECTURE NAVIGATOR</small></span></button>
+    <a class="wordmark" href="/" aria-label="RepoAtlas home"><span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="38" height="38"></span><span><strong>RepoAtlas</strong></span></a>
     <div class="sidebar-main">
-      <div class="nav-label">WORKSPACE</div>
-      <button class="repo-card" data-nav="graph"><span class="repo-logo">${icon('github')}</span><span><strong>${repositoryLabel()}</strong><small>${graph && !graph.repo.demo ? escapeHtml(graph.repo.owner) : 'Example repository'}</small></span>${icon('chevron-right')}</button>
-      <div class="nav-label explore-label">EXPLORE</div>
+
+      <button class="repo-card" data-nav="graph" aria-label="Repository graph"><span class="repo-logo">${icon('github')}</span><span><strong>${repositoryLabel()}</strong><small>${graph && !graph.repo.demo ? escapeHtml(graph.repo.owner) : 'Example repository'}</small></span></button>
       <nav aria-label="Workspace">
-        ${[['graph', 'network', 'Architecture graph'], ['path', 'route', 'Onboarding path'], ['files', 'files', 'Repository files']].map(([id, glyph, label]) => `<button data-nav="${id}" aria-label="${label}" class="nav-item ${view === id ? 'active' : ''}" ${view === id ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></button>`).join('')}
+        ${[['graph', 'network', 'Architecture graph'], ['path', 'route', 'Onboarding path'], ['files', 'files', 'Repository files'], ['functions', 'code-xml', 'Functions & tests']].map(([id, glyph, label]) => `<button data-nav="${id}" title="${label}" aria-label="${label}" class="nav-item ${view === id ? 'active' : ''}" ${view === id ? 'aria-current="page"' : ''}>${icon(glyph)}<span>${label}</span></button>`).join('')}
       </nav>
     </div>
     <div class="sidebar-bottom">
       <button class="nav-item help-link" data-action="coverage" aria-label="Analysis coverage">${icon('circle-help')}<span>Analysis coverage</span>${icon('chevron-right')}</button>
-      <div class="sidebar-footer"><span class="status-dot"></span> Static analyzer <span class="version">v${escapeHtml(graph?.version || '1.0.0')}</span></div>
+      <div class="sidebar-footer">Static analysis <span class="version">v${escapeHtml(graph?.version || '1.0.0')}</span></div>
     </div>
   </aside>`;
 }
 
 function metrics() {
   if (!graph) return '';
-  const info = [
-    [graph.coverage.files, 'Source files', 'file-code-2', 'purple', 'files'],
-    [graph.coverage.groups, 'Modules', 'layers-3', 'blue', 'modules'],
-    [graph.coverage.dependencies, 'Dependencies', 'git-fork', 'green', 'dependencies'],
-    [graph.nodes.filter(node => node.highImpact).length, 'High-impact files', 'activity', 'amber', 'impact'],
+  const items = [
+    [graph.coverage.files, 'Source files', 'files'],
+    [graph.coverage.groups, 'Modules', 'modules'],
+    [graph.coverage.dependencies, 'Dependencies', 'dependencies'],
+    [graph.nodes.filter(node => node.highImpact).length, 'High-impact files', 'impact'],
   ];
-  return `<div class="metrics">${info.map(([value, label, glyph, tone, id]) => `<button class="metric" data-metric="${id}"><span class="metric-icon ${tone}">${icon(String(glyph))}</span><span><strong>${value}</strong><small>${label}</small></span></button>`).join('')}</div>`;
-}
-
-function repositoryForm(showExample = false) {
-  return `<form id="repo-form" class="repo-form${showExample ? ' workspace-start-form' : ''}">
-    <label class="repo-input">${icon('github')}<span class="sr-only">Public GitHub repository URL</span><input id="repo-input" type="text" inputmode="url" autocomplete="off" placeholder="${showExample ? 'https://github.com/owner/repository' : 'Paste a public GitHub repository URL'}" value="${attr(repoValue)}" required></label>
-    <button class="button primary" type="submit" ${submitting ? 'disabled' : ''}>${icon(submitting ? 'loader-circle' : 'search')}<span>${submitting ? 'Analyzing…' : 'Analyze repository'}</span></button>
-    ${showExample ? `<a class="button soft example-link" href="${exampleUrl}">${icon('boxes')}<span>View example repo</span>${icon('arrow-up-right')}</a>` : ''}
-  </form>`;
+  return `<div class="metrics">${items.map(([value, label, id]) =>
+    `<button data-metric="${id}"><strong>${value}</strong> ${label}</button>`).join('')}</div>`;
 }
 
 function statusMessage() {
@@ -116,61 +108,39 @@ function statusMessage() {
 }
 
 function workspaceStart() {
-  const features = [
-    { icon: 'network', title: 'Architecture and source', description: 'See how the repository is organized and inspect what each file depends on.', topics: ['Dependency graph', 'Repository files', 'Source links'] },
-    { icon: 'git-fork', title: 'Behavior and impact', description: 'Follow calls and inferred data flow, and see which files are used across modules.', topics: ['Function calls', 'Data flow', 'File roles and impact'] },
-    { icon: 'route', title: 'Developer onboarding', description: 'Find a reading order, understand each component, and see where analysis has gaps.', topics: ['Reading path', 'Summaries', 'Analysis coverage'] },
-  ];
   return `<main class="workspace-start">
-    <header class="workspace-start-header">
-      <a class="workspace-start-brand" href="/" aria-label="Return to RepoAtlas landing page"><span class="brand-mark"><img src="/repoatlas-mark.png" alt="" width="29" height="29"></span><strong>RepoAtlas</strong></a>
-      <nav aria-label="Repository setup"><a href="/">Home</a><a href="#analysis-features">Analysis</a><a href="#analysis-steps">How it works</a></nav>
+    <header class="site-head">
+      <a class="site-brand" href="/"><img src="/repoatlas-mark.png" alt="" width="48" height="48">RepoAtlas</a>
+      <nav><a href="${exampleUrl}">Explore the demo</a></nav>
     </header>
-    <div class="workspace-start-content">
-      <section class="workspace-start-intro" aria-labelledby="add-repository-title">
-        <div class="workspace-intro-copy">
-          <h1 id="add-repository-title">Add GitHub repo link</h1>
-          <p class="workspace-start-description">Map a public GitHub repository written in JavaScript, TypeScript, Python, Java, or Go.</p>
-          ${repositoryForm(true)}
-          ${statusMessage()}
-        </div>
-        <img class="workspace-pixel-art" src="/repository-pixel.webp" width="480" height="480" alt="">
-      </section>
-      <section class="workspace-features" id="analysis-features" aria-labelledby="workspace-features-title">
-        <h2 id="workspace-features-title">What the analysis shows</h2>
-        <ul class="workspace-feature-grid">${features.map(({ icon: glyph, title, description, topics }) => `
-          <li>
-            <span class="workspace-feature-icon">${icon(glyph)}</span>
-            <h3>${title}</h3>
-            <p>${description}</p>
-            <ul class="workspace-feature-topics">${topics.map(topic => `<li>${topic}</li>`).join('')}</ul>
-          </li>
-        `).join('')}</ul>
-      </section>
-      <section class="workspace-steps" id="analysis-steps" aria-labelledby="workspace-steps-title">
-        <h2 id="workspace-steps-title">How it works</h2>
-        <ol>
-          <li><span class="workspace-step-index" aria-hidden="true">01</span><div><h3>Submit a repository</h3><p>RepoAtlas reads the default branch and records the exact commit it analyzes.</p></div></li>
-          <li><span class="workspace-step-index" aria-hidden="true">02</span><div><h3>Explore the results</h3><p>Start with the graph, select a file to follow its connections, or open the onboarding path.</p></div></li>
-        </ol>
-      </section>
-    </div>
+    <section class="setup">
+      <h1>Analyze a repository</h1>
+      <p>Paste a public GitHub URL to map the default branch. RepoAtlas reads the source without running it.</p>
+      <form id="repo-form" class="repo-form">
+        <label class="repo-input">${icon('github')}<input id="repo-input" aria-label="Public GitHub repository URL" type="url" required autocapitalize="none" spellcheck="false" value="${attr(repoValue)}" placeholder="https://github.com/owner/repository" ${submitting ? 'readonly' : ''}></label>
+        <button class="button primary" ${submitting ? 'disabled' : ''}>${submitting ? 'Analyzing…' : 'Analyze repository'}${icon(submitting ? 'loader-circle' : 'arrow-right')}</button>
+      </form>
+      ${statusMessage()}
+      <p class="small">JavaScript, TypeScript, Python, Java and Go. Function tracing and test drafts support JavaScript and TypeScript.</p>
+      <h2>Try Northstar Orders</h2>
+      <nav class="tour" aria-label="Example repository">
+        <a href="${exampleUrl}">Explore the architecture<small>Trace an order from the API to payment and storage.</small></a>
+        <a href="${exampleUrl}#onboarding">Read the code in order<small>Start with the server and follow the suggested files.</small></a>
+        <a href="${exampleUrl}#functions">Test a change<small>Find a function and draft a test using its callers and existing tests.</small></a>
+      </nav>
+    </section>
   </main>`;
 }
 
 function header() {
-  const title = view === 'path' ? 'Onboarding path' : view === 'files' ? 'Repository files' : 'Repository overview';
-  const sub = view === 'path' ? 'Follow the code from an entry point into the core logic.' : view === 'files' ? 'Browse analyzed source files and inspect their relationships.' : 'Explore how your codebase fits together, one dependency at a time.';
   return `<header class="topbar">
       <div class="crumbs"><button class="icon-button mobile-toggle" data-action="menu" aria-label="Toggle navigation">${icon('panel-left-close')}</button><a class="icon-button workspace-home" href="/" aria-label="Return to RepoAtlas landing page" title="Back to landing page">${icon('arrow-left')}</a><span>Workspace</span>${icon('chevron-right')}<strong>${repositoryLabel()}</strong></div>
-      <div class="top-actions"><span class="branch">${icon('git-branch')}${escapeHtml(graph?.repo.ref || 'main')}</span>${graph?.repo.demo ? `<span class="example-pill"><i></i>Example repo</span>` : graph?.repo.sha ? `<a class="commit" href="${attr(graph.repo.url + '/commit/' + graph.repo.sha)}" target="_blank" rel="noopener noreferrer">${escapeHtml(graph.repo.sha.slice(0, 7))}${icon('arrow-up-right')}</a>` : ''}</div>
+      <div class="top-actions"><a href="/workspace" class="button soft">New analysis</a><span class="branch">${icon('git-branch')}${escapeHtml(graph?.repo.ref || 'main')}</span>${graph?.repo.demo ? `<span class="example-pill"><i></i>Example repo</span>` : graph?.repo.sha ? `<a class="commit" href="${attr(graph.repo.url + '/commit/' + graph.repo.sha)}" target="_blank" rel="noopener noreferrer">${escapeHtml(graph.repo.sha.slice(0, 7))}${icon('arrow-up-right')}</a>` : ''}</div>
     </header>
     <div class="page-content">
-      <div class="page-title"><div><h1>${title}</h1><p>${sub}</p></div>${view === 'graph' ? action('Onboarding path', 'path', 'route', 'button soft') : action('Architecture graph', 'graph', 'network', 'button soft')}</div>
-      ${repositoryForm()}
       ${statusMessage()}
       ${view === 'graph' ? metrics() : ''}
-      <div id="main-view">${view === 'graph' ? graphPanel() : view === 'path' ? pathPanel() : filesPanel()}</div>
+      <div id="main-view">${view === 'graph' ? graphPanel() : view === 'path' ? pathPanel() : view === 'functions' ? functionsPanel() : filesPanel()}</div>
     </div>`;
 }
 
@@ -187,7 +157,7 @@ function searchBox(hint = 'Find a file or feature…') {
 function graphPanel() {
   return `<section class="workspace">
     <div class="graph-heading">
-      <div class="graph-title"><span class="graph-title-icon">${icon('network')}</span><div><h2>Architecture graph</h2><p>Follow arrows to dependencies. Select a component to inspect its source.</p></div></div>
+      <div class="graph-title"><span class="graph-title-icon">${icon('network')}</span><div><h2>Architecture graph</h2><p>Drag to pan. Follow arrows to dependencies or select a component for details.</p></div></div>
       <div class="toolbar">
         <div class="segmented" aria-label="Graph level">
           <button data-scope="modules" class="${scope === 'modules' ? 'active' : ''}">${icon('layers')}<span>Modules</span></button>
@@ -413,7 +383,7 @@ function setupCanvas() {
     const [x, y] = positions.get(node.id)!;
     const style = roleClass(node);
     const nodeSelected = selected === node.id || (detailTab === 'function' ? node.id === activeFunction : detailTab === 'trace' && node.path === selected && focus === node.path);
-    const subtitle = node.kind === 'group' ? (node.members?.length || 0) + ' files · ' + roles[style].label : node.kind === 'file' ? node.path?.split('/').slice(0, -1).join('/') || '/' : node.path ? node.path.split('/').pop() + ':' + node.line : '';
+    const subtitle = node.kind === 'group' ? (node.members?.length || 0) + (node.members?.length === 1 ? ' file' : ' files') : node.kind === 'file' ? node.path?.split('/').slice(0, -1).join('/') || '/' : node.path ? node.path.split('/').pop() + ':' + node.line : '';
     const shortName = node.name.split('/').pop()!;
     const unique = node.kind === 'group' && !content.nodes.some(other => other !== node && other.name.split('/').pop() === shortName);
     const name = unique ? shortName : node.label || node.name;
@@ -464,16 +434,18 @@ function setupCanvas() {
 function updateTransform() {
   const stage = $('#stage');
   if (!stage) return;
-  fit = Math.max(0.15, Math.min(1.23, (stage.clientWidth - 16) / world.w, (stage.clientHeight - 8) / world.h));
+  fit = Math.max(0.01, Math.min(1.23, (stage.clientWidth - 16) / world.w, (stage.clientHeight - 8) / world.h));
+  // Open narrow graphs at reading size. Fit remains available for an overview.
+  if (!pan.zoom) pan.zoom = Math.max(1, 0.95 / fit);
   const scale = fit * pan.zoom;
-  const x = (stage.clientWidth - world.w * scale) / 2 + pan.x;
-  const y = (stage.clientHeight - world.h * scale) / 2 + pan.y;
+  const x = Math.max(0, (stage.clientWidth - world.w * scale) / 2) + pan.x;
+  const y = Math.max(0, (stage.clientHeight - world.h * scale) / 2) + pan.y;
   $('#graph-world').style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
-  $('#zoom-value').textContent = Math.round(pan.zoom * 100) + '%';
+  $('#zoom-value').textContent = Math.round(scale * 100) + '%';
 }
 
 function zoom(by: number) {
-  pan.zoom = Math.max(0.42, Math.min(3, pan.zoom * by));
+  pan.zoom = Math.max(0.42, Math.min(3 / fit, pan.zoom * by));
   updateTransform();
 }
 
@@ -527,8 +499,9 @@ function draftTest(fn: Node) {
     <p><strong>${escapeHtml(fn.name)}(${escapeHtml(fn.parameters?.join(', '))})</strong></p>
     <p>${escapeHtml(plan.framework)} · ${escapeHtml(plan.format)} · ${escapeHtml(plan.nearby || 'Node default, no nearby runner detected')}</p>
     ${field('Intended behaviour change', 'intent')}
-    <div class="example-fields">${field('Arguments · JSON array', 'args') }${field('Expected result · JSON', 'result')}</div>
-    <button class="button soft" id="manual">Draft from example</button>
+    <small>Use a JSON array for inputs, such as <code>["abc"]</code>. Put text results in double quotes.</small>
+    <div class="example-fields">${field('Arguments (JSON array)', 'args') }${field('Expected result (JSON)', 'result')}</div>
+    <button class="button primary" id="manual">Draft test cases</button>
     ${graph.ai ? '<button class="button soft" id="suggest">Suggest with AI</button>' : ''}
     <p role="status" id="draft-status"></p><div id="cases"></div><div id="output"></div></div>`);
   const root = $('#draft');
@@ -559,11 +532,11 @@ function draftTest(fn: Node) {
       status.textContent = ai ? 'AI draft · review each assumption' : cases.length > 1 ? 'Rule-based boundary draft · review each assumption' : 'Manual draft · complete the example before approval';
       review.innerHTML = cases.map(item => `<fieldset><legend>Requirement · ${escapeHtml(intent)}</legend>
         ${field('Test name', 'name', item.name)}
-        ${field('Arguments · JSON array', 'inputs', item.inputs)}
-        ${field('Expected result · JSON', 'expected', item.expected)}
+        ${field('Arguments (JSON array)', 'inputs', item.inputs)}
+        ${field('Expected result (JSON)', 'expected', item.expected)}
         ${field('Why it matters', 'why', item.why)}
         ${field('Assumption to confirm', 'assumption', item.assumption)}</fieldset>`).join('') +
-        '<button class="button source-button" id="approve">Confirm assumptions and approve</button>';
+        '<button class="button source-button" id="approve">Approve cases</button>';
       root.querySelector<HTMLElement>('#approve')!.onclick = () => {
         try {
           const edited = Array.from(review.querySelectorAll('fieldset'), box =>
@@ -672,6 +645,26 @@ function fileRows(text = query) {
     .map(node => `<tr><td><button class="file-table-name" data-pick="${attr(node.id)}">${icon('file-code-2')}<span><strong>${escapeHtml(node.name)}</strong><small>${escapeHtml(node.path)}</small></span></button></td><td>${badge(node.role)}</td><td class="desktop-cell"><code>${escapeHtml(node.group)}</code></td><td class="desktop-cell">${node.impact?.files || 0} ${node.highImpact ? '<span class="table-impact" title="High impact">' + icon('zap') + '</span>' : ''}</td><td>${localLink(node.path!, 1, icon('external-link') + '<span class="sr-only">Source</span>', 'icon-button')}</td></tr>`).join('') || '<tr><td colspan="5" class="empty-list">No files match this search.</td></tr>';
 }
 
+function functionRows() {
+  const text = query.trim().toLowerCase();
+  const matches = graph.functions.filter(fn => (fn.name + ' ' + fn.path).toLowerCase().includes(text));
+  if (!matches.length) return '<p class="empty-list">No matching functions. Try a file name or a shorter search.</p>';
+  return matches.sort((a, b) => Number(Boolean(b.plan?.binding)) - Number(Boolean(a.plan?.binding)) || a.name.localeCompare(b.name))
+    .map(fn => `<button class="function-result" data-pick="${attr(fn.id)}">
+      <strong>${escapeHtml(fn.name)}()</strong><code>${escapeHtml(fn.path)}:${fn.line}</code>
+      <span>${fn.plan?.binding && !fn.plan.issue ? 'Node test' : 'Outline'}</span>${icon('chevron-right')}</button>`).join('');
+}
+
+function functionsPanel() {
+  return `<section class="list-panel">
+    <div class="list-heading"><div class="graph-title"><div><h2>Functions &amp; tests</h2>
+      <p>Choose a function to see its callers, review related tests and draft a test.</p></div></div>
+      ${graph.functions.length ? `<div class="search-wrap">${searchBox('Find a function or file…')}</div>` : ''}</div>
+    <div id="function-rows">${graph.functions.length ? functionRows() :
+      '<p class="empty-list">No named JavaScript or TypeScript functions were found. You can still explore file dependencies in the graph.</p>'}</div>
+  </section>`;
+}
+
 function filesPanel() {
   return `<section class="list-panel"><div class="list-heading"><div class="graph-title"><span class="graph-title-icon">${icon('files')}</span><div><h2>${role === 'impact' ? 'High-impact files' : 'Analyzed source files'}</h2><p>${graph.coverage.files} source files in this snapshot</p></div></div><div class="search-wrap">${searchBox('Find a file…')}</div></div>
     <div class="table-wrap"><table><thead><tr><th>File</th><th>Role</th><th class="desktop-cell">Module</th><th class="desktop-cell">Upstream files</th><th><span class="sr-only">Source</span></th></tr></thead><tbody id="file-rows">${fileRows()}</tbody></table></div></section>`;
@@ -696,6 +689,10 @@ function searchResults() {
   if (!popover) return;
   const terms = searchTerms(query);
   popover.hidden = !query.trim() || view !== 'graph';
+  if (view === 'functions') {
+    $('#function-rows').innerHTML = functionRows();
+    return;
+  }
   if (view === 'files') {
     $('#file-rows').innerHTML = fileRows();
     return;
@@ -730,7 +727,7 @@ async function openGraph(id: string) {
   edgeMode = 'deps';
   detailTab = 'overview';
   openFilters = false;
-  pan = { x: 0, y: 0, zoom: 1 };
+  pan = { x: 0, y: 0, zoom: 0 };
   render();
   requestSummary();
 }
@@ -815,6 +812,14 @@ async function loadNeighborhood() {
 function chooseNode(id: string) {
   const node = nodeMap.get(id);
   if (!node) return;
+  if (view === 'functions') {
+    clearFocus();
+    role = 'all';
+    scope = 'files';
+    edgeMode = 'deps';
+    focus = node.path || '';
+    depth = 1;
+  }
   activeFunction = node.kind === 'function' ? node.id : '';
   const fromTrace = node.kind !== 'file' && node.kind !== 'group';
   selected = fromTrace ? node.path || '' : id;
@@ -833,16 +838,23 @@ function chooseNode(id: string) {
     loadNeighborhood();
   }
   view = 'graph';
+  syncViewLink();
   mobileMenu = false;
   query = '';
   render();
   requestSummary();
-  if (window.innerWidth <= 760) $('#inspector')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (window.innerWidth <= 760) $('#inspector')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+}
+
+function syncViewLink() {
+  const hash = { path: '#onboarding', files: '#repository-files', functions: '#functions' }[view] || '#architecture';
+  if (graph && location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
 }
 
 function changeView(next: string, keepImpact = false) {
-  if (!['graph', 'path', 'files'].includes(next)) return;
+  if (!['graph', 'path', 'files', 'functions'].includes(next)) return;
   view = next;
+  syncViewLink();
   query = '';
   if (next === 'files' && !keepImpact) role = 'all';
   mobileMenu = false;
@@ -890,7 +902,7 @@ async function showSource(file: string, line: number) {
 function clearFocus() {
   focus = '';
   group = '';
-  pan = { x: 0, y: 0, zoom: 1 };
+  pan = { x: 0, y: 0, zoom: 0 };
 }
 
 function onAction(name: string) {
@@ -916,7 +928,7 @@ function onAction(name: string) {
       focus = selected;
       scope = 'files';
       group = '';
-      pan = { x: 0, y: 0, zoom: 1 };
+      pan = { x: 0, y: 0, zoom: 0 };
       loadNeighborhood();
       render();
       return;
@@ -1057,6 +1069,14 @@ $('#dialog').addEventListener('click', event => {
   if (event.target === $('#dialog')) ($('#dialog') as HTMLDialogElement).close();
 });
 
+let submittedUrl = '';
+if (location.hash === '#submit') {
+  try {
+    submittedUrl = sessionStorage.getItem('repoatlas:pending') || '';
+    sessionStorage.removeItem('repoatlas:pending');
+  } catch { /* The workspace form also works without session storage. */ }
+  history.replaceState(null, '', location.pathname + location.search);
+}
 const requestedAnalysis = new URLSearchParams(location.search).get('analysis');
 const validAnalysis = requestedAnalysis && (requestedAnalysis === 'demo' || /^[a-f0-9-]{36}$/i.test(requestedAnalysis));
 const initialGraph = validAnalysis
@@ -1068,7 +1088,9 @@ const initialGraph = validAnalysis
 
 if (!validAnalysis) {
   if (requestedAnalysis) notice = 'This analysis link is invalid.';
+  if (submittedUrl) repoValue = submittedUrl;
   render();
+  if (submittedUrl) void submitRepository();
 }
 
 function applyWorkspaceRoute() {
@@ -1080,6 +1102,7 @@ function applyWorkspaceRoute() {
   switch (location.hash) {
     case '#architecture': changeView('graph'); break;
     case '#onboarding': changeView('path'); break;
+    case '#functions': changeView('functions'); break;
     case '#repository-files': changeView('files'); break;
     case '#analysis-coverage': showCoverage(); break;
   }

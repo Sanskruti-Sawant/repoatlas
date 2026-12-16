@@ -14,7 +14,7 @@ npm start
 
 Open http://localhost:3000. Set `PORT` to change the listener or `ARCHITECTURE_DATA_DIR` to relocate SQLite state and graph snapshots.
 
-Scroll through the landing page to the repository connection section. Select Add GitHub repo link to open the workspace with the URL field focused, or choose Open workspace to go directly there. Menu links open the graph, onboarding path, file list, or analysis coverage. The rising glass edge follows the scroll position and reveals the animated repository connection section beneath it. The transition respects the reduced-motion system preference.
+Paste a public GitHub URL on the home page and choose **Analyze repository**. **Explore the demo** opens Northstar Orders. Scroll for shortcuts to the reading path, file list and function search. The wave transition respects reduced motion. Use **New analysis** to switch repositories.
 
 Paste an HTTPS GitHub repository URL to analyze its default branch. Start with the module overview, expand a module, or search by file path, symbol, or feature. Select a file to see **Depends on** and **Used by** with source line links. For JavaScript and TypeScript, use **Calls & flow** to switch to symbol calls and inferred value flow. The onboarding path gives a reading order and links each step to the evidence behind it.
 
@@ -50,11 +50,11 @@ Run `npm test` to check import direction, alias and package resolution, type-onl
 
 ## Test this change
 
-Use Node 24 for the demo. Open [Northstar Orders](/workspace?analysis=demo) on the running site. Follow the arrows from a component to its dependencies. Select **utils**, then **Expand module**, **currency.ts**, **Calls & flow**, and **normalizeCurrency**. Click the direct test link to inspect the highlighted call, close the preview, and select **Test this change**.
+Use Node 24 for the demo. Open [Northstar Orders](/workspace?analysis=demo) on the running site. Choose **Functions & tests** and search for **normalizeCurrency**. Alternatively, select **utils**, then **Expand module**, **currency.ts**, **Calls & flow**, and **normalizeCurrency**. Click the direct test link to inspect the highlighted call, close the preview, and select **Test this change**.
 
 1. Enter “Whitespace-only currency codes should return USD”.
 2. Enter `["   "]` as the arguments and `"USD"` as the expected JSON result.
-3. Choose **Draft from example**, review the editable fields, then **Confirm assumptions and approve**.
+3. Choose **Draft test cases**, review the editable fields, then **Approve cases**.
 4. Download the test into `fixture/test/currency.change.test.mjs`. From the repository root run `node --test fixture/test/currency.change.test.mjs`. The current function returns an empty string. In a local copy change the return expression in `fixture/src/utils/currency.ts` to `value.trim().toUpperCase() || 'USD'` and run the command again. The regression test in `test/mentor.test.mjs` performs both checks in an isolated temporary directory, along with an inventory example.
 
 Function evidence is available for JavaScript and TypeScript. Older snapshots need a fresh analysis for export metadata. Matching uses symbol IDs and shows the strongest evidence per test file, following up to three resolved calls. File references establish only an import. These results describe static relationships. Dynamic dispatch, test naming conventions, and skipped files can leave gaps.
