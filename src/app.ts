@@ -1,3 +1,4 @@
+import { shortestPath } from './routes.mjs';
 import { evidence, clarification, draftCases, exportTest } from './mentor.mjs';
 import { icons } from './icons';
 
@@ -73,6 +74,165 @@ function repositoryLabel() {
   return escapeHtml(graph.repo.name);
 }
 
+let pendingClick = 0;
+let explorer = false;
+let trace: Edge[] = [];
+let pins = new Set<string>();
+let readFiles = new Set<string>();
+const collapsed = new Set<string>();
+const visited: ReturnType<typeof snapshot>[] = [];
+function snapshot() {
+  return {view, scope, edgeMode, role, focus, group, selected, activeFunction, depth, detailTab,
+    query, pan: {...pan}, trace, scroll: window.scrollY};
+}
+function remember() {
+  visited.push(snapshot());
+  if (visited.length > 40) visited.shift();
+}
+function previous() {
+  const last = visited.pop();
+  if (!last) return;
+  ({ view, scope, edgeMode, role, focus, group, selected, activeFunction, depth, detailTab, query, pan, trace } = last);
+  openFilters = false;
+  syncViewLink();
+  render();
+  window.scrollTo(0,last.scroll);
+}
+function saved(key: string) {
+  try { return localStorage.getItem('atlas:' + key) || ''; } catch { return ''; }
+}
+function save(key: string, value: string) {
+  try { localStorage.setItem('atlas:' + key, value); } catch { /* Session state remains usable. */ }
+}
+function storedSet(key: string) {
+  try { return new Set<string>(JSON.parse(saved(graphId + key) || '[]')); } catch { return new Set<string>(); }
+}
+function resizeHandle(side: string) {
+  return `<button class="splitter" data-resize="${side}" aria-label="Resize ${side} with arrow keys"></button>`;
+}
+function attachHandles() {
+  document.querySelectorAll<HTMLElement>('[data-resize]').forEach(handle => {
+    const side = handle.dataset.resize!;
+    const direction = side === 'explorer' ? 1 : -1;
+    const width = () => handle.parentElement!.offsetWidth;
+    function resize(px: number) {
+      const size = Math.round(Math.max(side === 'explorer' ? 180 : 280, Math.min(px, innerWidth * .36)));
+      document.documentElement.style.setProperty('--'+side, size+'px');
+      save(side+'Size',String(size));
+    }
+    handle.onpointerdown = e => {
+      const start = e.clientX, initial = width();
+      handle.setPointerCapture(e.pointerId);
+      handle.onpointermove = move => resize(initial + direction * (move.clientX - start));
+      handle.onlostpointercapture = () => { handle.onpointermove = null; };
+    };
+    handle.onkeydown = e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      resize(width() + direction * (e.key === 'ArrowRight' ? 20 : -20));
+    };
+  });
+}
+function fileTree() {
+  const dirs = new Map<string,Node[]>();
+  for (const file of graph.nodes) {
+    const dir = file.id.slice(0,file.id.lastIndexOf('/') + 1) || '/';
+    if (!dirs.has(dir)) dirs.set(dir,[]);
+    dirs.get(dir)!.push(file);
+  }
+  return `<aside class="explorer"><header>Explorer ${action('', 'explorer', 'x', 'icon-button','aria-label="Close explorer"')}</header>
+    <div class="file-tree">${Array.from(dirs).sort(([a],[b])=>a.localeCompare(b)).map(([dir, files]) =>
+      `<details data-dir="${attr(dir)}" ${collapsed.has(dir) ? '' : 'open'}><summary>${escapeHtml(dir)}</summary>
+      ${files.map(file => `<button data-tree="${attr(file.id)}" title="${attr(file.id)}" aria-pressed="${file.id === selected}">${icon('file-code-2')}${escapeHtml(file.name)}</button>`).join('')}</details>`).join('')}</div>
+    ${resizeHandle('explorer')}</aside>`;
+}
+function trailBar() {
+  const ids = trace.length ? [trace[0].source,...trace.map(e=>e.target)] : [...pins];
+  if (!ids.length) return '';
+  return `<div class="trail">${trace.length ? action('Exit trace','exit-trace','x','button') : 'Pinned'}
+    ${ids.map((id,i)=>`<button data-jump="${attr(id)}" title="${attr(id)}">${escapeHtml(nodeMap.get(id)?.name)}</button>` +
+      (trace.length ? (i < ids.length-1 ? icon('arrow-right') : '') :
+        `<button data-unpin="${attr(id)}" aria-label="Unpin ${attr(id)}">${icon('x')}</button>`)).join('')}</div>`;
+}
+function traceEvidence() {
+  if (!trace.length) return '';
+  return `<section class="trace-evidence"><h3>${edgeMode === 'call' ? 'Call sites' : 'Import sites'} · Static analysis</h3>
+    <ol>${trace.map(edge=>{
+      const file = edge.sourceFile || edge.source;
+      const from = nodeMap.get(edge.source)?.name;
+      const to = nodeMap.get(edge.target)?.name;
+      return `<li><span>${escapeHtml(from)} → ${escapeHtml(to)}</span>
+        ${localLink(file,edge.line, escapeHtml(file)+':'+edge.line,'inline-link')}</li>`;
+    }).join('')}</ol>
+  </section>`;
+}
+
+function traceDialog() {
+  showDialog('Trace a path','Find the shortest directed path in this snapshot.',
+    `<form class="route-form"><label>Relationship<select id="relation"><option value="call">Function calls</option><option value="import">File imports</option></select></label>
+    <label>From<select id="origin"></select></label><label>To<select id="destination"></select></label>
+    <button class="button primary">Trace path</button><p role="status"></p></form>`);
+  const kind = $<HTMLSelectElement>('#relation');
+  const from = $<HTMLSelectElement>('#origin'), to = $<HTMLSelectElement>('#destination');
+  let edges:Edge[] = [];
+  function populate() {
+    const functions = kind.value === 'call';
+    edges = graph.edges.filter(e=>e.kind===kind.value && e.status === 'internal');
+    const items = functions ? graph.functions : graph.nodes;
+    const start = items.find(n=> n.id === (functions ? activeFunction : selected)) ||
+      items.find(n=>n.role === 'entry' && edges.some(e=>e.source===n.id)) || items.find(n=>edges.some(e=>e.source===n.id));
+    const options = [...items].sort((a,b)=>a.name.localeCompare(b.name)).map(n=>
+      `<option value="${attr(n.id)}">${escapeHtml(functions ? n.name+' · '+n.path+':'+n.line : n.path)}</option>`).join('');
+    from.innerHTML = to.innerHTML = options;
+    if (start) from.value = start.id;
+    const target = edges.find(e=>e.source===from.value && items.some(n=>n.id===e.target));
+    if (target) to.value = target.target;
+    $('.route-form [role=status]').textContent = edges.length ? 'Static relationships only. Actual execution may vary.' : 'No resolved relationships for this mode.';
+  }
+  if (!graph.functions.length) kind.value='import';
+  kind.onchange = populate;
+  populate();
+  $('.route-form').onsubmit = event => {
+    event.preventDefault();
+    const route = shortestPath(edges,from.value,to.value);
+    if (!route.length) {
+      $('.route-form [role=status]').textContent = from.value===to.value ? 'Choose two different endpoints.' : 'No directed path found in the analyzed files. Try reversing the endpoints.';
+      return;
+    }
+    remember();
+    clearFocus();
+    selected = activeFunction = '';
+    role = 'all';
+    scope = 'files';
+    edgeMode = kind.value;
+    trace = route;
+    pan.zoom = innerWidth < 760 ? 0 : 1;
+    $<HTMLDialogElement>('#dialog').close();
+    render();
+  };
+}
+function togglePin(id:string) {
+  if (pins.has(id)) pins.delete(id); else pins.add(id);
+  save(graphId+':pins',JSON.stringify([...pins]));
+  render();
+}
+function jumpTo(id:string) {
+  const node = nodeMap.get(id);
+  if (!node) return;
+  remember();
+  if (!trace.length) {
+    clearFocus();
+    role='all';
+    scope=node.kind==='group'?'modules':'files';
+    edgeMode=node.kind==='function'?'call':'deps';
+  }
+  explorer = explorer && innerWidth > 900;
+  chooseNode(id,false);
+}
+function progressText(steps:Step[]) {
+  return steps.filter(step=>readFiles.has(step.id)).length+' of '+steps.length+' files read';
+}
+
 function workspaceNav() {
   const tabs = [
     ['graph', 'network', 'Architecture', 'Graph'],
@@ -126,6 +286,9 @@ function header() {
       ${repo.demo ? '<span class="repo-meta">Example</span>' : repo.sha ? `<a class="repo-meta" href="${attr(repo.url + '/commit/' + repo.sha)}" target="_blank" rel="noopener noreferrer">${escapeHtml(repo.sha.slice(0, 7))}${icon('arrow-up-right')}</a>` : ''}
       <button class="coverage-link" data-action="coverage" aria-label="Analysis coverage" title="Analysis coverage">${icon('circle-help')}<span>Analysis coverage</span></button>
       <a href="/workspace" class="button soft">New analysis</a>
+
+      <button class="icon-button" data-action="settings" title="Workspace settings" aria-label="Workspace settings">${icon('list-filter')}</button>
+      <button class="icon-button share" data-action="share" aria-label="Share snapshot" title="Share snapshot">${icon('arrow-up-right')}</button>
     </header>
     ${workspaceNav()}
     <div class="page-content">
@@ -135,9 +298,19 @@ function header() {
 }
 
 function render() {
+  clearTimeout(pendingClick);
+  const previousScroll = $('.file-tree')?.scrollTop || 0;
   observer?.disconnect();
   $('#app').innerHTML = graph ? '<main class="main">' + header() + '</main>' : workspaceStart();
-  if (graph && view === 'graph') setupCanvas();
+  if (graph && view === 'graph') {
+    setupCanvas();
+    attachHandles();
+    if (detailTab === 'source') void loadInlineSource();
+    if ($('.file-tree')) $('.file-tree').scrollTop = previousScroll;
+    document.querySelectorAll<HTMLDetailsElement>('[data-dir]').forEach(el=>{
+      el.ontoggle=()=>{ if(el.open) collapsed.delete(el.dataset.dir!); else collapsed.add(el.dataset.dir!); };
+    });
+  }
 }
 
 function searchBox(hint = 'Find a file or feature…') {
@@ -148,6 +321,9 @@ function graphPanel() {
   return `<section class="workspace" aria-label="Architecture graph">
     <div class="graph-heading" aria-label="Architecture graph controls">
       <div class="toolbar">
+        <button class="icon-button" data-action="back" title="Previous view" aria-label="Previous view" ${visited.length ? '' : 'disabled'}>${icon('arrow-left')}</button>
+        <button class="icon-button" data-action="explorer" aria-label="File explorer" title="File explorer" aria-pressed="${explorer}">${icon('panel-left-close')}</button>
+        ${action('Trace path','route','route','button trace-action')}
         <div class="segmented" aria-label="Graph level">
           <button data-scope="modules" class="${scope === 'modules' ? 'active' : ''}">${icon('layers')}<span>Modules</span></button>
           <button data-scope="files" class="${scope === 'files' ? 'active' : ''}">${icon('file-code-2')}<span>Files</span></button>
@@ -162,15 +338,18 @@ function graphPanel() {
           <button class="legend-item impact ${role === 'impact' ? 'on' : ''}" data-role="impact" aria-pressed="${role === 'impact'}">${icon('zap')}High impact</button>
         </div>${focus || group ? action('Reset view', 'reset-focus', 'x', 'reset-view') : ''}</div>
     </div>
-    <div class="work-body ${selected ? 'has-inspector' : ''}">
+    ${trailBar()}
+    <div class="work-body ${explorer ? 'has-tree' : ''} ${trace.length ? 'tracing' : ''} ${selected ? 'has-inspector' : ''}">
+      ${explorer ? fileTree() : ''}
       <div class="graph-column">
         <div id="stage" class="stage" tabindex="0" aria-label="Repository dependency graph. Use the arrow keys to pan.">
           <div id="graph-world" class="graph-world"></div>
 
         </div>
+        ${traceEvidence()}
         <div class="graph-footer"><span id="graph-count"></span><span class="graph-hint">${icon('arrow-right')}${edgeMode === 'flow' ? 'Potential value flow' : edgeMode === 'call' ? 'Calls' : 'Depends on'}</span><span id="zoom-value">100%</span><div class="canvas-controls"><button data-action="zoom-in" aria-label="Zoom in" title="Zoom in">${icon('plus')}</button><button data-action="zoom-out" aria-label="Zoom out" title="Zoom out">${icon('minus')}</button><button data-action="fit" aria-label="Fit graph" title="Fit graph">${icon('maximize')}</button></div></div>
       </div>
-      ${selected ? `<aside class="inspector" id="inspector" aria-label="Component details">${inspector()}</aside>` : ''}
+      ${selected ? `<aside class="inspector" id="inspector" aria-label="Component details">${resizeHandle("inspector")}<div class="inspector-body">${inspector()}</div></aside>` : ''}
     </div>
   </section>`;
 }
@@ -206,6 +385,10 @@ function fileIdsForFocus() {
 }
 
 function graphContent() {
+  if (trace.length) {
+    const nodes = [trace[0].source,...trace.map(e=>e.target)].map(id=>nodeMap.get(id)!);
+    return {nodes, edges:trace, total:nodes.length};
+  }
   const activeIds = fileIdsForFocus();
   const groupMode = scope === 'modules' && edgeMode !== 'flow' && edgeMode !== 'call';
   let nodes: Node[];
@@ -227,6 +410,11 @@ function graphContent() {
   } else {
     nodes = graph.nodes.filter(node => (!activeIds || activeIds.has(node.id)) && matchingRole(node));
     nodes.sort((a, b) => Number(b.id === focus) - Number(a.id === focus) || Number(b.id === selected) - Number(a.id === selected) || Number(b.role === 'entry') - Number(a.role === 'entry') || (b.impact?.files || 0) - (a.impact?.files || 0) || a.name.localeCompare(b.name));
+  }
+  if (pins.size) {
+    const extras = [...pins].map(id=>nodeMap.get(id)).filter((n): n is Node =>
+      !!n && (groupMode ? n.kind === 'group' : edgeMode === 'call' ? n.kind === 'function' : edgeMode !== 'flow' && n.kind === 'file'));
+    nodes = [...new Set([...extras,...nodes])];
   }
   const total = nodes.length;
   nodes = nodes.slice(0, edgeMode === 'flow' ? 26 : 32);
@@ -275,6 +463,16 @@ function forwardTrace(inputs: Node[], limit: number) {
 
 function layout(nodes: Node[], edges: Edge[]) {
   const positions = new Map<string, [number, number]>();
+  if (trace.length) {
+    const cols = innerWidth <= 760 ? 1 : Math.min(4, nodes.length);
+    const rowHeight = cols === 1 ? 85 : 116;
+    world = { w: cols * 228, h: Math.ceil(nodes.length / cols) * rowHeight };
+    nodes.forEach((node,i)=>{
+      const row = Math.floor(i / cols);
+      positions.set(node.id,[26 + 228 * (row%2 ? cols-1-i%cols : i%cols),(rowHeight-58)/2+rowHeight*row]);
+    });
+    return positions;
+  }
   const incoming = new Map(nodes.map(node => [node.id, 0]));
   const outgoing = new Map(nodes.map(node => [node.id, [] as string[]]));
   for (const edge of edges) {
@@ -311,7 +509,7 @@ function layout(nodes: Node[], edges: Edge[]) {
   return positions;
 }
 
-const colors: Record<string, string> = { import: '#887ba5', type: '#a193bf', call: '#82a7f4', flow: '#6cccb5', active: '#bd9cff' };
+const colors: Record<string, string> = { import: '#76969c', type: '#a193bf', call: '#82a7f4', flow: '#6cccb5', active: '#82e2be' };
 function edgeDrawing(edge: Edge, positions: Map<string, [number, number]>, index: number) {
   const [sx, sy] = positions.get(edge.source)!;
   const [tx, ty] = positions.get(edge.target)!;
@@ -390,6 +588,12 @@ function setupCanvas() {
     worldEl.classList.toggle('preview', !!id);
   }
   worldEl.querySelectorAll<HTMLElement>('[data-node]').forEach(node => {
+    node.ondblclick = () => {
+      clearTimeout(pendingClick);
+      chooseNode(node.dataset.node!);
+      if (nodeMap.get(node.dataset.node!)?.kind === 'group') onAction('expand-module');
+      else if (!trace.length) onAction('focus');
+    };
     node.onpointerenter = event => { if (event.pointerType === 'mouse') preview(node.dataset.node); };
     node.onpointerleave = () => preview();
     node.onfocus = () => {
@@ -448,6 +652,13 @@ function updateTransform() {
   // Open narrow graphs at reading size. Fit remains available for an overview.
   if (!pan.zoom) pan.zoom = Math.max(1, 0.95 / fit);
   const scale = fit * pan.zoom;
+  // Keep some of the diagram in reach even after a long touch drag.
+  const overX = world.w * scale - stage.clientWidth;
+  const overY = world.h * scale - stage.clientHeight;
+  const boundX = stage.clientWidth * .35 + Math.max(0,-overX/2);
+  const boundY = stage.clientHeight * .35 + Math.max(0,-overY/2);
+  pan.x = Math.min(boundX,Math.max(-boundX - Math.max(0,overX),pan.x));
+  pan.y = Math.min(boundY,Math.max(-boundY - Math.max(0,overY),pan.y));
   const x = Math.max(0, (stage.clientWidth - world.w * scale) / 2) + pan.x;
   const y = Math.max(0, (stage.clientHeight - world.h * scale) / 2) + pan.y;
   $('#graph-world').style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
@@ -515,12 +726,24 @@ function draftTest(fn: Node) {
     ${graph.ai ? '<button class="button soft" id="suggest">Suggest with AI</button>' : ''}
     <p role="status" id="draft-status"></p><div id="cases"></div><div id="output"></div></div>`);
   const root = $('#draft');
+  const source = document.createElement('section');
+  source.className = 'editor-source';
+  source.innerHTML = `<header>Definition · ${localLink(fn.path!, fn.line!, 'Line ' + fn.line, 'inline-link')}</header><pre>Loading source…</pre>`;
+  if (graph.repo.demo) source.querySelector('header')!.textContent = 'Definition · Line ' + fn.line;
+  root.before(source);
+  getJson<{source:string}>('/api/analyses/' + graphId + '/source?path=' + encodeURIComponent(fn.path!)).then(data=>{
+    const pre = source.querySelector('pre')!;
+    pre.innerHTML = data.source.split('\n').map((line,i)=>`<span class="source-line ${i+1===fn.line ? 'line-highlight' : ''}"><span>${i+1}</span><code>${escapeHtml(line) || ' '}</code></span>`).join('');
+    const definition = pre.querySelector<HTMLElement>('.line-highlight');
+    if (definition) pre.scrollTop = Math.max(0, definition.offsetTop - 65);
+  }).catch(error => { source.querySelector('pre')!.textContent = error.message; });
   const status = $('#draft-status');
   const review = $('#cases');
   const output = $('#output');
   const read = (name: string, parent: HTMLElement = root) => parent.querySelector<HTMLTextAreaElement>('[name="' + name + '"]')!.value.trim();
   let revision = 0;
   root.oninput = event => {
+    if (output.contains(event.target as HTMLElement)) return;
     revision++;
     output.replaceChildren();
     status.textContent = '';
@@ -553,15 +776,15 @@ function draftTest(fn: Node) {
             Object.fromEntries(['name','inputs','expected','why','assumption'].map(key => [key, read(key, box)])));
           const result = exportTest(fn, intent, edited);
           output.innerHTML = `<h3>${result.outline ? 'Test outline' : 'Node test · run locally'}</h3><code>${escapeHtml(result.destination)}</code>
-            <pre>${escapeHtml(result.text)}</pre><button class="button soft" id="copy-test">Copy test</button>
+            <label>Editable export<textarea id="export-code" spellcheck="false" rows="12">${escapeHtml(result.text)}</textarea></label><button class="button soft" id="copy-test">Copy test</button>
             <button class="button soft" id="download-test">Download test file</button><p role="status"></p>`;
           $('#copy-test').onclick = async () => {
-            try { await navigator.clipboard.writeText(result.text); $('#output p').textContent = 'Copied.'; }
+            try { await navigator.clipboard.writeText($<HTMLTextAreaElement>('#export-code').value); $('#output p').textContent = 'Copied.'; }
             catch { $('#output p').textContent = 'Clipboard unavailable. Select the preview to copy it.'; }
           };
           $('#download-test').onclick = () => {
             const link = document.createElement('a');
-            link.href = URL.createObjectURL(new Blob([result.text], { type: 'text/plain' }));
+            link.href = URL.createObjectURL(new Blob([$<HTMLTextAreaElement>('#export-code').value], { type: 'text/plain' }));
             link.download = result.destination.split('/').pop()!;
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -590,7 +813,9 @@ function inspector() {
   const runtime = node.impact;
   let content = '';
   const fn = nodeMap.get(activeFunction);
-  if (detailTab === 'function' && fn?.path === node.id) {
+  if (detailTab === 'source' && file) {
+    content = '<pre class="inline-source">Loading source…</pre>';
+  } else if (detailTab === 'function' && fn?.path === node.id) {
     content = functionPanel(fn) + functionList(node);
   } else if (detailTab === 'trace' && file) {
     content = functionList(node) + tracePanel(node);
@@ -603,10 +828,11 @@ function inspector() {
       ${node.evidence && Object.keys(node.evidence).length ? `<section class="inspector-section role-evidence"><h3>${icon('circle-dot')}Role evidence</h3>${Object.values(node.evidence).map(evidence => `<p>${escapeHtml(evidence)}</p>`).join('')}</section>` : ''}
       ${node.exports?.length ? `<section class="inspector-section"><h3>${icon('code-xml')}Exports</h3><div class="export-list">${node.exports.map(name => `<code>${escapeHtml(name)}</code>`).join('')}</div></section>` : ''}`;
   }
-  return `<div class="inspector-top"><span>${icon(module ? 'layers' : 'file-code-2')}${module ? 'Module details' : 'File details'}</span><button class="icon-button" data-action="close-inspector" aria-label="Close details" title="Close details">${icon('x')}</button></div>
+  const pinId = detailTab === 'function' && activeFunction || selected;
+  return `<div class="inspector-top"><span>${icon(module ? 'layers' : 'file-code-2')}${module ? 'Module details' : 'File details'}</span><button class="pin" data-action="pin" aria-pressed="${pins.has(pinId)}">${pins.has(pinId) ? 'Unpin' : 'Pin'}</button><button class="icon-button" data-action="close-inspector" aria-label="Close details" title="Close details">${icon('x')}</button></div>
     <div class="inspector-scroll"><div class="component-head"><span class="component-icon ${style}">${icon(module ? 'layers' : roles[style].icon)}</span><div><h3 title="${attr(node.name)}">${escapeHtml(node.name)}</h3><p title="${attr(node.path || node.name)}">${escapeHtml(node.path || 'Repository module')}${node.language ? ' · ' + escapeHtml(node.language) : ''}</p></div></div>
     <div class="component-roles">${(node.roles || [style]).map(badge).join('')}</div>
-    ${file ? `<div class="detail-tabs"><button data-detail="overview" class="${detailTab === 'overview' ? 'active' : ''}">Overview</button><button data-detail="trace" class="${detailTab === 'trace' || detailTab === 'function' ? 'active' : ''}">Calls &amp; flow</button></div>` : ''}
+    ${file ? `<div class="detail-tabs"><button data-detail="overview" class="${detailTab === 'overview' ? 'active' : ''}">Overview</button><button data-detail="trace" class="${detailTab === 'trace' || detailTab === 'function' ? 'active' : ''}">Calls &amp; flow</button><button data-detail="source" class="${detailTab === 'source' ? 'active' : ''}">Source</button></div>` : ''}
     ${content}</div>
     <div class="inspector-bottom">${file && node.path ? localLink(node.path, 1, icon(graph.repo.demo ? 'code-xml' : 'github') + '<span>' + (graph.repo.demo ? 'View source' : 'View on GitHub') + '</span>' + icon('arrow-up-right'), 'button source-button') : action('Expand module', 'expand-module', 'layers', 'button source-button')}
     ${file ? `<button type="button" class="icon-button focus-button" data-action="focus" aria-label="${focus === node.id ? 'Expand neighborhood' : 'Focus neighborhood'}" title="${focus === node.id ? 'Expand neighborhood' : 'Focus neighborhood'}">${icon(focus === node.id ? 'plus' : 'maximize')}</button>` : ''}</div>`;
@@ -641,11 +867,11 @@ function tracePanel(node: Node) {
 function pathPanel() {
   const steps = pathSteps || graph.onboarding;
   return `<section class="list-panel">
-    <div class="list-heading"><div class="graph-title"><span class="graph-title-icon">${icon('route')}</span><div><h2>Recommended reading order</h2><p>${steps.length} ${steps.length === 1 ? 'step' : 'steps'} based on repository relationships</p></div></div>
+    <div class="list-heading"><div class="graph-title"><span class="graph-title-icon">${icon('route')}</span><div><h2>Recommended reading order</h2><p><span id="read-progress" aria-live="polite">${progressText(steps)}</span> · Select a file name to read it on the map. Tick the number to save progress.</p></div></div>
     <label class="path-filter"><span>Start in</span><select id="path-group"><option value="">Entire repository</option>${graph.groups.map(node => `<option value="${attr(node.name)}" ${pathGroup === node.name ? 'selected' : ''}>${escapeHtml(node.name)}</option>`).join('')}</select></label></div>
     <ol class="path-list">${steps.map((step, index) => {
       const node = nodeMap.get(step.id)!;
-      return `<li class="path-step"><span class="step-number">${index + 1}</span><div class="step-content"><div class="step-title"><button data-pick="${attr(step.id)}">${escapeHtml(node.name)}</button>${badge(node.role)}</div><code>${escapeHtml(node.path)}</code><p>${escapeHtml(step.reason)}</p>${step.from ? `<span class="step-relation">${icon('arrow-right')}${escapeHtml(nodeMap.get(step.from)?.name)} · ${localLink(step.relation === 'test' ? step.id : step.from, step.line, escapeHtml(edgeLabels[step.relation || 'import']) + ' (L' + step.line + ')', 'inline-link')}</span>` : ''}</div>${localLink(step.id, step.targetLine || 1, icon('code-xml') + ' Source', 'button soft step-source')}</li>`;
+      return `<li class="path-step"><label class="step-number"><input type="checkbox" data-read="${attr(step.id)}" aria-label="Mark ${attr(node.name)} as read" ${readFiles.has(step.id) ? 'checked' : ''}><span>${readFiles.has(step.id) ? '✓' : index+1}</span></label><div class="step-content"><div class="step-title"><button data-pick="${attr(step.id)}">${escapeHtml(node.name)}</button>${badge(node.role)}</div><code>${escapeHtml(node.path)}</code><p>${escapeHtml(step.reason)}</p>${step.from ? `<span class="step-relation">${icon('arrow-right')}${escapeHtml(nodeMap.get(step.from)?.name)} · ${localLink(step.relation === 'test' ? step.id : step.from, step.line, escapeHtml(edgeLabels[step.relation || 'import']) + ' (L' + step.line + ')', 'inline-link')}</span>` : ''}</div>${localLink(step.id, step.targetLine || 1, icon('code-xml') + ' Source', 'button soft step-source')}</li>`;
     }).join('') || '<li class="small muted">No reading path is available for this module.</li>'}</ol>
   </section>`;
 }
@@ -726,6 +952,15 @@ async function openGraph(id: string) {
   const next = await getJson<Graph>('/api/analyses/' + id + '/graph');
   graph = next;
   graphId = id;
+  visited.length = 0;
+  trace = [];
+  pins = storedSet(':pins');
+  readFiles = storedSet(':read');
+  explorer = innerWidth > 1080 && saved('explorer') !== 'closed';
+  for (const side of ['explorer','inspector']) {
+    const width = Number(saved(side+'Size'));
+    if (width > 0) document.documentElement.style.setProperty('--'+side, width+'px');
+  }
   highImpactOnly = false;
   nodeMap = new Map([...graph.nodes, ...graph.groups, ...graph.functions, ...graph.flowSteps].map(node => [node.id, node]));
   scope = graph.groups.length > 1 ? 'modules' : 'files';
@@ -797,8 +1032,8 @@ async function requestSummary() {
   try {
     const summary = await getJson<Summary>('/api/analyses/' + id + '/summary?node=' + encodeURIComponent(node));
     summaries.set(key, summary);
-    if (selected === node && graphId === id && $('#inspector')) {
-      const panel = $('#inspector');
+    if (selected === node && graphId === id && detailTab === 'overview' && $('#inspector')) {
+      const panel = $('.inspector-body');
       const scroll = panel.querySelector('.inspector-scroll')?.scrollTop || 0;
       panel.innerHTML = inspector();
       const scroller = panel.querySelector('.inspector-scroll');
@@ -823,13 +1058,15 @@ async function loadNeighborhood() {
   }
 }
 
-function chooseNode(id: string) {
+function chooseNode(id: string, track = true) {
   const node = nodeMap.get(id);
   if (!node) return;
-  if (view === 'functions') {
+  if (track) remember();
+  const reading = view === 'path';
+  if (view !== 'graph' || (trace.length && !trace.some(e=>e.source===id || e.target===id))) {
     clearFocus();
     role = 'all';
-    scope = 'files';
+    scope = node.kind === 'group' ? 'modules' : 'files';
     edgeMode = 'deps';
     focus = node.path || '';
     depth = 1;
@@ -841,9 +1078,9 @@ function chooseNode(id: string) {
   if (fromTrace) {
     detailTab = activeFunction ? 'function' : 'trace';
   } else {
-    detailTab = edgeMode === 'flow' || edgeMode === 'call' ? 'trace' : 'overview';
+    detailTab = reading ? 'source' : edgeMode === 'flow' || edgeMode === 'call' ? 'trace' : 'overview';
   }
-  if (node.kind === 'file') {
+  if (!trace.length && node.kind === 'file') {
     pan = { x: 0, y: 0, zoom: 0 };
     scope = 'files';
     group = '';
@@ -901,6 +1138,20 @@ function showCoverage() {
   showDialog('Analysis coverage', (graph.repo.demo ? 'Northstar Orders example' : graph.repo.owner + '/' + graph.repo.name + ' @ ' + graph.repo.sha.slice(0, 7)) + ' · Analyzer v' + graph.version, `<div class="coverage-grid">${rows.map(([label, val]) => `<div><span>${label}</span><strong>${val}</strong></div>`).join('')}</div><ul class="coverage-notes">${graph.limitations.map(note => `<li>${escapeHtml(note)}</li>`).join('')}</ul>${graph.repo.demo ? '' : `<a class="button soft" href="${exampleUrl}">${icon('github')}Open example repository</a>`}`);
 }
 
+async function loadInlineSource() {
+  const pre = $('.inline-source');
+  if (!pre) return;
+  const file = selected;
+  const step = (pathSteps || graph.onboarding).find(item=>item.id===file);
+  const line = nodeMap.get(activeFunction)?.line || step?.targetLine || 1;
+  try {
+    const data = await getJson<{source:string}>('/api/analyses/' + graphId + '/source?path=' + encodeURIComponent(file));
+    pre.innerHTML = data.source.split('\n').map((value,i)=>`<span class="source-line ${i+1===line ? 'line-highlight' : ''}"><span>${i+1}</span><code>${escapeHtml(value) || ' '}</code></span>`).join('');
+    const marked = pre.querySelector<HTMLElement>('.line-highlight');
+    if (marked) pre.scrollTop = Math.max(0,marked.offsetTop - 50);
+  } catch (error) { pre.textContent = (error as Error).message; }
+}
+
 async function showSource(file: string, line: number) {
   const id = graphId;
   showDialog(file, 'Source preview · line ' + line, '<div class="loading-page">Loading source…</div>');
@@ -915,6 +1166,7 @@ async function showSource(file: string, line: number) {
 }
 
 function clearFocus() {
+  trace = [];
   focus = '';
   group = '';
   pan = { x: 0, y: 0, zoom: 0 };
@@ -922,6 +1174,44 @@ function clearFocus() {
 
 function onAction(name: string) {
   switch (name) {
+    case 'explorer': explorer = !explorer; save('explorer', explorer ? 'open' : 'closed'); render(); return;
+    case 'back': previous(); return;
+    case 'route': traceDialog(); return;
+    case 'exit-trace': clearFocus(); selected = activeFunction = ''; edgeMode = 'deps'; render(); return;
+    case 'pin': togglePin(detailTab === 'function' && activeFunction || selected); return;
+    case 'share': {
+      const url = new URL(location.href);
+      url.searchParams.delete('symbol');
+      const id = detailTab === 'function' && activeFunction || selected;
+      url.searchParams.delete('from');
+      url.searchParams.delete('to');
+      url.searchParams.delete('relation');
+      if (view==='graph' && trace.length) {
+        url.searchParams.set('from',trace[0].source);
+        url.searchParams.set('to',trace[trace.length-1].target);
+        url.searchParams.set('relation',edgeMode);
+      }
+      if (id && view === 'graph') url.searchParams.set('component',id);
+      else url.searchParams.delete('component');
+      showDialog('Share snapshot','This link opens the current section and selection while the snapshot is available.',
+        `<input id="share-url" readonly aria-label="Snapshot URL" value="${attr(url.href)}"><button class="button primary" id="copy-url">Copy link</button>`);
+      $('#copy-url').onclick = async () => {
+        $<HTMLInputElement>('#share-url').select();
+        try { await navigator.clipboard.writeText(url.href); $('#copy-url').textContent = 'Copied'; }
+        catch { $('#copy-url').textContent = 'Select and copy the link'; }
+      };
+      return;
+    }
+    case 'settings':
+      showDialog('Workspace settings','Display preferences for this browser.',
+        `<form class="route-form"><label>Map background<select id="texture"><option value="dots">Dots</option><option value="plain">Plain</option></select></label>
+          <label>Motion<select id="motion"><option value="system">Use system preference</option><option value="off">Reduce motion</option></select></label></form>`);
+      for (const key of ['texture','motion']) {
+        const select = $<HTMLSelectElement>('#'+key);
+        if (saved(key)) select.value = saved(key);
+        select.onchange = () => { save(key,select.value); document.documentElement.dataset[key] = select.value; };
+      }
+      return;
     case 'graph': case 'files': case 'path': changeView(name); return;
     case 'draft-test': {
       const fn = nodeMap.get(activeFunction);
@@ -944,6 +1234,8 @@ function onAction(name: string) {
     case 'reset-filters': edgeMode = 'deps'; role = 'all'; openFilters = false; clearFocus(); render(); return;
     case 'reset-focus': clearFocus(); onAction('close-inspector'); return;
     case 'focus':
+      remember();
+      trace=[];
       depth = focus === selected ? Math.min(2, depth + 1) : 1;
       focus = selected;
       scope = 'files';
@@ -953,6 +1245,8 @@ function onAction(name: string) {
       render();
       return;
     case 'expand-module':
+      remember();
+      pan = {x:0,y:0,zoom:0};
       group = selected;
       scope = 'files';
       focus = '';
@@ -970,12 +1264,27 @@ function onAction(name: string) {
 }
 
 document.addEventListener('click', event => {
-  const element = (event.target as Element).closest<HTMLElement>('[data-action],[data-nav],[data-source],[data-metric],[data-scope],[data-role],[data-node],[data-pick],[data-detail]');
+  const element = (event.target as Element).closest<HTMLElement>('[data-tree],[data-jump],[data-unpin],[data-action],[data-nav],[data-source],[data-metric],[data-scope],[data-role],[data-node],[data-pick],[data-detail]');
   if (!element) {
     if (!(event.target as HTMLElement).closest('.search-wrap')) $('#search-results')?.setAttribute('hidden', '');
     return;
   }
   const data = element.dataset;
+  if (data.tree) {
+    remember();
+    clearFocus();
+    edgeMode = 'deps';
+    explorer = explorer && innerWidth > 980;
+    chooseNode(data.tree,false);
+    return;
+  }
+  if (data.jump) {
+    jumpTo(data.jump);
+    const selectedNode = Array.from(document.querySelectorAll<HTMLElement>('[data-node]')).find(el=>el.dataset.node === data.jump);
+    if (innerWidth > 760) selectedNode?.focus({preventScroll:true});
+    return;
+  }
+  if (data.unpin) { togglePin(data.unpin); return; }
   if (data.source) { showSource(data.source, Number(data.line) || 1); return; }
   if (data.nav) {
     changeView(data.nav);
@@ -990,6 +1299,7 @@ document.addEventListener('click', event => {
     return;
   }
   if (data.scope) {
+    remember();
     scope = data.scope;
     if (scope === 'modules' && ['flow','call'].includes(edgeMode)) edgeMode = 'deps';
     if (scope === 'modules' && nodeMap.get(selected)?.kind !== 'group') selected = '';
@@ -998,20 +1308,29 @@ document.addEventListener('click', event => {
     return;
   }
   if (data.role) {
+    trace=[];
     pan = { x: 0, y: 0, zoom: 0 };
     role = role === data.role ? 'all' : data.role;
     render();
     return;
   }
   if (data.node || data.pick) {
+    if (data.node && event.detail > 0 && matchMedia('(pointer:fine)').matches) {
+      clearTimeout(pendingClick);
+      if (event.detail === 1) pendingClick = window.setTimeout(() => {
+        if (element.isConnected) chooseNode(data.node!);
+      }, 240);
+      return;
+    }
     if (element.closest('.search-popover') && /\bflow\b/i.test(query)) edgeMode = 'call';
     chooseNode(data.node || data.pick!);
     return;
   }
   if (data.detail) {
     detailTab = data.detail;
-    const panel = $('#inspector');
+    const panel = $('.inspector-body');
     panel.innerHTML = inspector();
+    if (detailTab === 'source') void loadInlineSource();
     panel.querySelector<HTMLElement>('[data-detail="' + detailTab + '"]')?.focus();
   }
 });
@@ -1041,6 +1360,12 @@ document.addEventListener('focusin', event => {
 
 document.addEventListener('keydown', event => {
   const target = event.target as HTMLElement;
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && graph && !target.closest('dialog')) {
+    event.preventDefault();
+    if (!$('#graph-search')) changeView('graph');
+    $('#graph-search').focus();
+    return;
+  }
   if (event.key === '/' && !event.ctrlKey && !event.metaKey && !target.closest('input, textarea, select, dialog')) {
     const search = $('#graph-search');
     if (search) { event.preventDefault(); search.focus(); }
@@ -1062,7 +1387,17 @@ document.addEventListener('keydown', event => {
 
 document.addEventListener('change', async event => {
   const select = event.target as HTMLSelectElement;
+  if (select.dataset.read) {
+    const id = select.dataset.read;
+    if (readFiles.has(id)) readFiles.delete(id); else readFiles.add(id);
+    save(graphId+':read', JSON.stringify([...readFiles]));
+    const steps = pathSteps || graph.onboarding;
+    $('#read-progress').textContent = progressText(steps);
+    select.nextElementSibling!.textContent = readFiles.has(id) ? '✓' : String(steps.findIndex(step=>step.id===id)+1);
+    return;
+  }
   if (select.id === 'filter-edges' || select.id === 'filter-role') {
+    trace=[];
     if (select.id === 'filter-edges') {
       edgeMode = select.value;
       if (edgeMode === 'flow' || edgeMode === 'call') scope = 'files';
@@ -1091,6 +1426,7 @@ $('#dialog').addEventListener('click', event => {
   if (event.target === $('#dialog')) ($('#dialog') as HTMLDialogElement).close();
 });
 
+for (const key of ['texture','motion']) document.documentElement.dataset[key] = saved(key);
 let submittedUrl = '';
 if (location.hash === '#submit') {
   try {
@@ -1130,5 +1466,49 @@ function applyWorkspaceRoute() {
   }
 }
 
-void initialGraph.then(applyWorkspaceRoute);
-window.addEventListener('hashchange', () => { void initialGraph.then(applyWorkspaceRoute); });
+void initialGraph.then(()=>{
+  applyWorkspaceRoute();
+  const url = new URL(location.href);
+  const id = url.searchParams.get('component') || (graph?.repo.demo && graph.functions.find(fn=>fn.name===url.searchParams.get('symbol'))?.id);
+  const relation = url.searchParams.get('relation');
+  if (graph && (relation==='call'||relation==='import')) {
+    trace = shortestPath(graph.edges.filter(e=>e.kind===relation),url.searchParams.get('from'),url.searchParams.get('to'));
+    if (trace.length) {
+      edgeMode = relation;
+      scope = 'files';
+      pan.zoom = innerWidth < 760 ? 0 : 1;
+      render();
+    }
+    for (const key of ['from','to','relation']) url.searchParams.delete(key);
+    history.replaceState(null,'',url);
+  }
+  if (graph && id && nodeMap.has(id)) {
+    url.searchParams.delete('component');
+    url.searchParams.delete('symbol');
+    history.replaceState(null,'',url);
+    jumpTo(id);
+  }
+});
+window.addEventListener('hashchange', () => { void initialGraph.then(()=>{
+  applyWorkspaceRoute();
+  const url = new URL(location.href);
+  const id = url.searchParams.get('component') || (graph?.repo.demo && graph.functions.find(fn=>fn.name===url.searchParams.get('symbol'))?.id);
+  const relation = url.searchParams.get('relation');
+  if (graph && (relation==='call'||relation==='import')) {
+    trace = shortestPath(graph.edges.filter(e=>e.kind===relation),url.searchParams.get('from'),url.searchParams.get('to'));
+    if (trace.length) {
+      edgeMode = relation;
+      scope = 'files';
+      pan.zoom = innerWidth < 760 ? 0 : 1;
+      render();
+    }
+    for (const key of ['from','to','relation']) url.searchParams.delete(key);
+    history.replaceState(null,'',url);
+  }
+  if (graph && id && nodeMap.has(id)) {
+    url.searchParams.delete('component');
+    url.searchParams.delete('symbol');
+    history.replaceState(null,'',url);
+    jumpTo(id);
+  }
+}); });

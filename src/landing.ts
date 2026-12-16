@@ -1,68 +1,4 @@
 import { icons } from './icons';
-import { mountHeroMotion } from './hero-motion';
-
-function mountGlassPour(intro: HTMLElement, continuation: HTMLElement, reduceMotion: MediaQueryList) {
-  const hero = intro.querySelector<HTMLElement>('.hero')!;
-  let frame = 0;
-  let lastProgress = -1;
-  let lastHeight = 0;
-
-  function draw() {
-    frame = 0;
-    const top = continuation.getBoundingClientRect().top;
-    const height = hero.clientHeight;
-    const progress = height && !reduceMotion.matches
-      ? Math.max(0, Math.min(1, 1 - top / height))
-      : 0;
-    const visible = progress > 0 && progress < 1;
-    if (lastProgress === progress && lastHeight === height) return;
-    lastProgress = progress;
-    lastHeight = height;
-
-    const reveal = Math.max(0, Math.min(1, (progress - 0.18) / 0.72));
-    const easedReveal = reveal * reveal * (3 - 2 * reveal);
-    document.documentElement.style.setProperty('--connect-reveal', easedReveal.toFixed(3));
-
-    const drift = (-24 * progress).toFixed(1) + 'px';
-    hero.style.setProperty('--drift', drift);
-    continuation.toggleAttribute('data-pouring', visible);
-    continuation.style.setProperty('--drift', drift);
-    continuation.style.setProperty('--blend-offset', visible ? top.toFixed(2) + 'px' : '0px');
-    if (!visible) return;
-
-    const swell = Math.min(1, progress * 9, (1 - progress) * 12);
-    const crest: string[] = [];
-    const reflection: string[] = [];
-
-    for (let x = 0; x <= 100; x += 2) {
-      const t = x / 100;
-      const ripple = 5.8 * Math.sin(t * 16 - progress * 10)
-        + 2.5 * Math.sin(t * 32 + progress * 13)
-        + 1.5 * Math.cos(t * 53 - progress * 7);
-      const y = swell * (10 + ripple);
-      const shine = 0.7 + 0.22 * (1 + Math.sin(t * 27 - progress * 8));
-      crest.push(x + '% ' + y.toFixed(2) + 'px');
-      reflection.unshift(x + '% ' + (y + shine).toFixed(2) + 'px');
-    }
-
-    continuation.style.setProperty('--continuation-shape', 'polygon(' + [...crest, '100% 100%', '0 100%'].join(',') + ')');
-    continuation.style.setProperty('--highlight-shape', 'polygon(' + [...crest, ...reflection].join(',') + ')');
-    continuation.style.setProperty('--wave-strength', String(swell));
-  }
-
-  function schedule() {
-    if (!frame) frame = requestAnimationFrame(draw);
-  }
-
-  window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', schedule, { passive: true });
-  reduceMotion.addEventListener('change', schedule);
-  schedule();
-}
-
-const intro = document.querySelector<HTMLElement>('#top')!;
-const continuation = document.querySelector<HTMLElement>('#connect')!;
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const legacyWorkspaceLinks = new Set(['#workspace', '#architecture', '#onboarding', '#repository-files', '#analysis-coverage']);
 
 function redirectLegacyWorkspaceLink() {
@@ -89,5 +25,57 @@ document.querySelector<HTMLFormElement>('.repo-form')!.addEventListener('submit'
 
 window.addEventListener('hashchange', redirectLegacyWorkspaceLink);
 redirectLegacyWorkspaceLink();
-mountGlassPour(intro, continuation, reduceMotion);
-void mountHeroMotion(intro.querySelector<HTMLElement>('.hero')!, continuation, reduceMotion);
+
+const plot = document.querySelector<HTMLElement>('.plot')!;
+const nodes = Array.from(plot.querySelectorAll('button'));
+const wires = plot.querySelectorAll('path');
+const info = document.querySelector<HTMLAnchorElement>('#definition')!;
+const note = document.querySelector<HTMLElement>('#explain')!;
+const play = document.querySelector<HTMLButtonElement>('#play')!;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const names = nodes.map(button => button.textContent!);
+type DemoFunction = {name:string; path:string; line:number; documentation?:string};
+let functions: DemoFunction[] = [];
+let timer = 0;
+let step = 2;
+function select(index: number) {
+  step = index;
+  const fn = functions.find(f => f.name === names[index]);
+  nodes.forEach((button, i) => {
+    button.setAttribute('aria-pressed', String(i === index));
+    button.classList.toggle('ancestor', i < index && i < 3);
+  });
+  wires.forEach((wire, i) => wire.classList.toggle('lit', i === index - 1 || (i < 2 && i < index)));
+  info.textContent = fn ? fn.path + ':' + fn.line + ' ↗' : names[index] + '() ↗';
+  info.href = '/workspace?analysis=demo&symbol=' + encodeURIComponent(names[index]) + '#architecture';
+  note.textContent = fn?.documentation || 'Select a function to inspect the order flow.';
+}
+function stop() {
+  clearInterval(timer);
+  timer = 0;
+  play.innerHTML = icons.route + ' Trace order';
+}
+nodes.forEach((button, i) => {
+  button.textContent += '()';
+  button.onclick = () => { stop(); select(i); };
+});
+play.onclick = () => {
+  if (timer) return stop();
+  select(0);
+  play.textContent = 'Pause trace';
+  timer = window.setInterval(() => {
+    select(step + 1);
+    if (step === nodes.length - 1) stop();
+  }, 1850);
+};
+plot.onpointermove = event => {
+  if (reduce.matches || event.pointerType !== 'mouse') return;
+  const rect = plot.getBoundingClientRect();
+  plot.style.transform = 'perspective(950px) rotateX(' + (2 - 4 * (event.clientY - rect.top) / rect.height) + 'deg) rotateY(' + (5 * (event.clientX - rect.left) / rect.width - 2.5) + 'deg)';
+};
+plot.onpointerleave = () => { plot.style.transform = ''; };
+select(step);
+fetch('/api/analyses/demo/graph').then(r => r.json()).then(data => {
+  functions = data.functions || [];
+  select(step);
+}).catch(() => { note.textContent = 'Open the example workspace to explore the code.'; });

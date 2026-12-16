@@ -14,7 +14,15 @@ npm start
 
 Open http://localhost:3000. Set `PORT` to change the listener or `ARCHITECTURE_DATA_DIR` to relocate SQLite state and graph snapshots.
 
-Paste a public GitHub URL on the home page and choose **Analyze repository**. **Explore the demo** opens Northstar Orders. Scroll for shortcuts to the reading path, file list and function search. The wave transition respects reduced motion. Use **New analysis** to switch repositories.
+Paste a public GitHub URL and choose **Map repository**. **Trace order** animates a selected subset of Northstar Orders calls. Select a function and follow the source link to inspect it. The homepage diagram is an illustrated example, while workspace edges come from the analyzed snapshot.
+
+### Workspace controls
+
+- Toggle the explorer beside the back arrow. Drag a panel divider or focus it and use the arrow keys. Narrow screens use an overlay and stack the inspector below the graph.
+- Click a component to inspect it. Double-click a module to expand it or use **Expand module**. Hover or focus to highlight connections. **Pin** keeps shortcuts across views. The back arrow restores previous selections and graph positions.
+- **Trace path** shows the shortest directed chain of resolved calls or runtime file imports. For the demo, try `start` to `chargePayment`. This is static evidence, not a runtime recording. Click **Exit trace** to return to files.
+- Use **/** or **Ctrl/⌘ K** to find files. **Source** previews the selected file in place. Mark reading steps complete by ticking their numbers. The browser stores progress and pins per analysis, together with panel and display preferences.
+- The top right controls adjust motion and map texture and copy a snapshot link. Links can include a selected component or trace. They stop working if the server loses the snapshot. **New analysis** starts another import.
 
 Paste an HTTPS GitHub repository URL to analyze its default branch. Start with the module overview, expand a module, or search by file path, symbol, or feature. Select a file to see **Depends on** and **Used by** with source line links. For JavaScript and TypeScript, use **Calls & flow** to switch to symbol calls and inferred value flow. The onboarding path gives a reading order and links each step to the evidence behind it.
 
@@ -44,6 +52,7 @@ Set `OPENAI_API_KEY` before starting to enable evidence-based summaries for insp
 - `POST /api/analyses` accepts a JSON body with `url` and returns a job `id`.
 - `GET /api/analyses/:id` returns job status or completed snapshot metadata and coverage.
 - `GET /api/analyses/:id/graph` returns the graph and onboarding path. Optional `node`, `depth`, and `kind` query parameters return a scoped neighborhood. Optional `group` selects the onboarding start module.
+- `GET /api/analyses/:id/source?path=...` returns demo source or retrieves the public file at the snapshot SHA from raw.githubusercontent.com. It only accepts analyzed paths for imported projects. If outbound access requires an environment proxy on Node 24, start with `NODE_USE_ENV_PROXY=1`.
 - `GET /api/analyses/:id/summary?node=...` returns the component summary.
 
 Run `npm test` to check import direction, alias and package resolution, type-only impact, cycle handling, computed calls, onboarding, and the request-to-storage value trace.
@@ -55,7 +64,7 @@ Use Node 24 for the demo. Open [Northstar Orders](/workspace?analysis=demo) on t
 1. Enter “Whitespace-only currency codes should return USD”.
 2. Enter `["   "]` as the arguments and `"USD"` as the expected JSON result.
 3. Choose **Draft test cases**, review the editable fields, then **Approve cases**.
-4. Download the test into `fixture/test/currency.change.test.mjs`. From the repository root run `node --test fixture/test/currency.change.test.mjs`. The current function returns an empty string. In a local copy change the return expression in `fixture/src/utils/currency.ts` to `value.trim().toUpperCase() || 'USD'` and run the command again. The regression test in `test/mentor.test.mjs` performs both checks in an isolated temporary directory, along with an inventory example.
+4. Review the editable test beside the definition. Download the test into `fixture/test/currency.change.test.mjs`. From the repository root run `node --test fixture/test/currency.change.test.mjs`. The current function returns an empty string. In a local copy change the return expression in `fixture/src/utils/currency.ts` to `value.trim().toUpperCase() || 'USD'` and run the command again. The regression test in `test/mentor.test.mjs` performs both checks in an isolated temporary directory, along with an inventory example.
 
 Function evidence is available for JavaScript and TypeScript. Older snapshots need a fresh analysis for export metadata. Matching uses symbol IDs and shows the strongest evidence per test file, following up to three resolved calls. File references establish only an import. These results describe static relationships. Dynamic dispatch, test naming conventions, and skipped files can leave gaps.
 

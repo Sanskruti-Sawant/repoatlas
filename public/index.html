@@ -1,58 +1,60 @@
 <!doctype html>
-<html lang="en" class="landing-page">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#100d1a">
-  <title>RepoAtlas · Repository Architecture Navigator</title>
-  <link rel="icon" href="/repoatlas-mark.png" type="image/png">
-  <link rel="preload" href="/hero-glass.webp" as="image">
-  <link rel="preload" href="/instrument-serif.woff2" as="font" type="font/woff2" crossorigin>
+  <meta name="theme-color" content="#101416">
+  <title>RepoAtlas · Interactive GitHub code maps</title>
+  <link rel="icon" href="/repoatlas-mark.png">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/landing.css">
   <script src="/landing.js" defer></script>
 </head>
-<body>
-  <section class="intro" id="top" aria-labelledby="hero-title">
-    <div class="hero">
-      <div class="hero-art" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
-      <div class="hero-shade" aria-hidden="true"></div>
-      <div class="hero-frame">
-        <header class="site-head">
-          <a class="site-brand" href="/"><img src="/repoatlas-mark.png" alt="" width="48" height="48">RepoAtlas</a>
-          <nav aria-label="Main navigation">
-            <a href="/workspace?analysis=demo">Explore the demo</a>
-            <a href="https://github.com/Sanskruti-Sawant/repoatlas">GitHub <span data-landing-icon="arrow-up-right"></span></a>
-          </nav>
-        </header>
-        <div class="hero-copy">
-          <h1 id="hero-title">Find your way<br> through a <em>codebase.</em></h1>
-          <p>Map a GitHub repository, follow its dependencies and see which files to read first.</p>
-          <form class="repo-form" action="/workspace">
-            <label class="repo-input"><span data-landing-icon="github"></span><input name="repo" type="url" required aria-label="Public GitHub repository URL" placeholder="https://github.com/owner/repository" autocapitalize="none" spellcheck="false"></label>
-            <button class="button primary">Analyze repository <span data-landing-icon="arrow-right"></span></button>
-          </form>
-          <small>Public repositories · JavaScript, TypeScript, Python, Java and Go</small>
+<body class="home">
+  <header class="site-head">
+    <a class="site-brand" href="/"><img src="/repoatlas-mark.png" width="42" height="42" alt="">RepoAtlas</a>
+    <nav><a href="#connect">How it works</a><a href="https://github.com/Sanskruti-Sawant/repoatlas"><i data-landing-icon="github"></i> GitHub</a></nav>
+  </header>
+  <main>
+    <section class="intro">
+      <div class="pitch">
+        <h1>See how your<br>code <em>connects.</em></h1>
+        <p>Turn a public GitHub repository into an interactive map. Follow function calls, find the files to read first and draft tests for your changes.</p>
+        <form class="repo-form" action="/workspace">
+          <label class="repo-input"><i data-landing-icon="github"></i><input name="repo" type="url" required aria-label="Public GitHub repository URL" placeholder="https://github.com/owner/repo" autocapitalize="none" spellcheck="false"></label>
+          <button class="button primary">Map repository <i data-landing-icon="arrow-right"></i></button>
+        </form>
+        <a class="sample-link" href="/workspace?analysis=demo">Explore the example workspace <i data-landing-icon="arrow-up-right"></i></a>
+      </div>
+      <figure class="demo">
+        <figcaption><span><i data-landing-icon="git-branch"></i> northstar-orders</span><button id="play"><i data-landing-icon="route"></i> Trace order</button></figcaption>
+        <div class="plot">
+          <svg viewBox="0 0 600 376" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M300 45V129"/><path d="M300 129V213"/>
+            <path d="M300 213V245Q300 261 283 261H118Q96 261 96 284V320"/>
+            <path d="M300 213V320"/>
+            <path d="M300 213V245Q300 261 317 261H482Q504 261 504 284V320"/>
+          </svg>
+          <button style="--x:50%;--y:12%">start</button>
+          <button style="--x:50%;--y:34.3%">createOrder</button>
+          <button style="--x:50%;--y:56.6%">submitOrder</button>
+          <button style="--x:16%;--y:85%">validateOrder</button>
+          <button style="--x:50%;--y:85%">chargePayment</button>
+          <button style="--x:84%;--y:85%">saveOrder</button>
         </div>
-        <a class="hero-scroll" href="#connect"><span data-landing-icon="arrow-down-right"></span> Try Northstar Orders</a>
-      </div>
-    </div>
-  </section>
-  <main class="repo-entry" id="connect" aria-labelledby="connect-title">
-    <div class="workspace-blend" aria-hidden="true"><canvas class="hero-motion"></canvas></div>
-    <div class="glass-pour" aria-hidden="true"></div>
-    <div class="repo-entry-content">
-      <div>
-        <h2 id="connect-title">Northstar <em>Orders</em></h2>
-        <p>Explore a sample TypeScript service that validates orders, charges payments and saves receipts.</p>
-        <a class="button primary" href="/workspace?analysis=demo">Open example <span data-landing-icon="arrow-right"></span></a>
-      </div>
-      <nav class="tour" aria-label="Explore Northstar Orders">
-        <a href="/workspace?analysis=demo#onboarding">Where should I start reading?<small>Follow the onboarding path from the server to a test.</small></a>
-        <a href="/workspace?analysis=demo#repository-files">What does each file do?<small>Browse source files and inspect their dependencies.</small></a>
-        <a href="/workspace?analysis=demo#functions">How do I test a change?<small>Choose a function, check its callers and draft a test.</small></a>
+        <div class="annotation" aria-live="polite"><a id="definition" href="/workspace?analysis=demo#functions"></a><p id="explain"></p></div>
+      </figure>
+    </section>
+    <div class="tide" aria-hidden="true"></div>
+    <section id="connect">
+      <div><h2>Where to start</h2><p>Try these three tasks in Northstar Orders, a small TypeScript service. No setup required.</p></div>
+      <nav class="tour" aria-label="Northstar Orders walkthrough">
+        <a href="/workspace?analysis=demo#onboarding">Follow a request<small>Read from the HTTP server to a test. Mark files as you go.</small></a>
+        <a href="/workspace?analysis=demo#repository-files">Check the impact of a change<small>Filter for files that other parts of the service depend on.</small></a>
+        <a href="/workspace?analysis=demo#functions">Write a regression test<small>Find normalizeCurrency, inspect its callers and draft a test.</small></a>
       </nav>
-    </div>
+    </section>
   </main>
+  <footer>Maps JavaScript, TypeScript, Python, Java and Go. Function tracing and test drafts support JavaScript and TypeScript.</footer>
 </body>
 </html>

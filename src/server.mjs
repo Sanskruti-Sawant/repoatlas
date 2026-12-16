@@ -262,8 +262,30 @@ async function handle(req, res) {
   if (!action) return send(res, 200, { id, status: 'complete', repo: graph.repo, coverage: graph.coverage, languages: graph.languages, limitations: graph.limitations, cached: Boolean(job.cached), ai });
   if (action === 'source') {
     const file = url.searchParams.get('path');
-    if (id !== 'demo' || !demoFiles.has(file)) return send(res, 404, { error: 'Source file not found.' });
-    return send(res, 200, { path: file, source: demoFiles.get(file) });
+    if (id === 'demo' && demoFiles.has(file)) return send(res, 200, { path: file, source: demoFiles.get(file) });
+    const {owner, name, sha} = graph.repo;
+    if (!file || !graph.nodes.some(node => node.path === file) || !/^[0-9a-f]{40}$/i.test(sha) ||
+        file.split('/').some(part => !part || part === '.' || part === '..')) {
+      return send(res, 404, { error: 'Source file not found.' });
+    }
+    // Fetch only a known public file at the analyzed commit. Never execute or cache its contents.
+    const resource = [owner, name, sha, ...file.split('/')].map(encodeURIComponent).join('/');
+    try {
+      const response = await fetch('https://raw.githubusercontent.com/' + resource, {
+        signal: AbortSignal.timeout(9000), redirect: 'error',
+      });
+      if (!response.ok) throw new Error('File unavailable');
+      const chunks = [];
+      let bytes = 0;
+      for await (const chunk of response.body) {
+        bytes += chunk.length;
+        if (bytes > limits.fileBytes) throw new Error('Source too large');
+        chunks.push(chunk);
+      }
+      return send(res, 200, { path: file, source: Buffer.concat(chunks).toString('utf8') });
+    } catch {
+      return send(res, 502, { error: 'Source preview unavailable. Open the analyzed commit on GitHub.' });
+    }
   }
   if (action === 'summary') {
     const component = [...graph.nodes, ...graph.groups].find(node => node.id === url.searchParams.get('node'));
